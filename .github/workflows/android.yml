@@ -23,7 +23,7 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
+      # Android SDK GitHub runner'ida oldindan o'rnatilgan (ANDROID_HOME)
 
       - name: O'yin fayllarini yig'ish
         run: |
