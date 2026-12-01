@@ -1,8 +1,8 @@
-// DINOV v0.1.0 — 2026-12-01
+// DINOV v0.2.0 — 2026-12-01
 // Service worker: network-first (avval internetdan, bo'lmasa keshdan)
 "use strict";
 
-const VERSION = "v0.1.0";
+const VERSION = "v0.2.0";
 const CACHE = "dinov-" + VERSION;
 const FILES = [
   "./",

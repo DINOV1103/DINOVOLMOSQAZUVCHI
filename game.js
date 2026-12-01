@@ -1,10 +1,10 @@
-// DINOV v0.1.0 — 2026-12-01
-// DINOV: Olmos Ovchisi — o'yin dvigateli (1-bosqich: prototip)
+// DINOV v0.2.0 — 2026-12-01
+// DINOV: Olmos Ovchisi — o'yin dvigateli (2-bosqich: 1-dunyo mexanikalari)
 "use strict";
 
 /* ===================== 1. CONFIG ===================== */
 const CONFIG = {
-  VERSION: "v0.1.0",
+  VERSION: "v0.2.0",
   DATE: "2026-12-01",
   TILE: 16,
   VIEW_W: 10,
@@ -16,7 +16,10 @@ const CONFIG = {
   PUSH_DELAY: 2,
   CRUMBLE_TICKS: 3,
   T_PERIOD: 10,
+  T_WARN: 2,            // vaqtli tikan chiqishidan necha tick oldin ogohlantiradi
   MAX_HEARTS: 3,
+  ENEMY_STEP: 2,        // dushman necha tickda 1 katak yuradi
+  CHEST_VALUE: 5,       // sandiq = 5 ko'k olmos
   HURT_TICKS: 8,        // zarbadan keyin snapshot tiklanguncha (tick)
   MAX_FRAME_MS: 250,    // fondan qaytganda "sakrash" bo'lmasin
   CAM_LERP: 0.2,        // kamera silliqligi (har kadrda)
@@ -25,10 +28,13 @@ const CONFIG = {
   TOAST_MS: 1500,
   BLINK_MS: 500,
   SPARKLE_MS: 1400,
+  FLAME_MS: 160,
+  FX_MS: 360,
   FONT_H: 5,
   COLORS: {
     bg: "#0A0A0A", neon: "#39FF14", text: "#F2F2F2", heart: "#FF3B3B",
     blue: "#3EC8FF", red: "#FF2E63", gold: "#FFC83D", dim: "#6A6A6A",
+    silver: "#C8D0D8", thread: "#C8C8C8",
     panel: "rgba(10,10,10,0.88)", shade: "rgba(0,0,0,0.55)", hurt: "rgba(255,59,59,0.25)",
     grid: "rgba(255,255,255,0.12)", error: "#FF5555", btn: "#141414",
   },
@@ -42,6 +48,7 @@ const TEXT = {
   tapToPlay: "O'ynash uchun teging",
   pause: "Pauza",
   resume: "Davom etish",
+  fromCheckpoint: "Checkpointdan qayta",
   restart: "Levelni qayta boshlash",
   toMenu: "Menyuga chiqish",
   won: "Level tugadi!",
@@ -58,6 +65,12 @@ const TEXT = {
   end1: "Hozircha shu!",
   end2: "Yangi levellar tez orada.",
   exitOpen: "Eshik ochildi!",
+  checkpoint: "Checkpoint!",
+  gotKey: "Kalit olindi",
+  gotPick: "Kirka topildi!",
+  gotHeart: "+1 yurak",
+  gotChest: "Sandiq: +5 olmos",
+  needKey: "Bu eshikka kalit kerak",
   debugOn: "Debug yoqildi",
   debugOff: "Debug o'chdi",
   errors: "Xatolar",
@@ -216,14 +229,23 @@ const PAL = {
   // 1-dunyo: Yashil Ibodatxona
   1: "#1E2B1C", 2: "#16211A", 3: "#6B7A5A", 4: "#8A9A76", 5: "#4A5640",
   6: "#3F7D3A", 7: "#5FA052", 8: "#2E5E2A", 9: "#D4A73A",
-  // tosh
+  // tosh, tikan
   a: "#3A3A34", c: "#8C8C80", d: "#B8B8A8", f: "#5E5E54",
   // ko'k olmos
   B: "#3EC8FF", C: "#A8ECFF", D: "#1A7FB0", E: "#0D3F5C",
   // qizil olmos / yurak
   R: "#FF2E63", S: "#FF9AB4", T: "#A3123A", U: "#4F0A1C",
-  // eshik
+  // eshik, yog'och
   W: "#2A1A0E", X: "#5A3A1E", Y: "#FFC83D", Z: "#000000", G: "#39FF14", K: "#0F3F0A",
+  A: "#7A5A10",
+  // kumush
+  i: "#E8EEF4", l: "#A8B2BC", n: "#5A636C",
+  // olov
+  o: "#FF8A2A", y: "#FFE066", q: "#C0391B",
+  // ilon
+  z: "#8BC43F", x: "#3F6F1F", u: "#E04040",
+  // o'rgimchak
+  v: "#2A1F33", p: "#6A5580",
   // UI
   w: "#F2F2F2", m: "#3A3A3A",
 };
@@ -245,6 +267,65 @@ const GEM = [
   "................",
   "................",
   "................",
+];
+
+// qulfli eshik (kumush/oltin rang keyin almashtiriladi)
+const LOCK_DOOR = [
+  "..555555555555..",
+  ".54444444444445.",
+  "5443WWWWWWWW3445",
+  "543WXXXXXXXXW345",
+  "543WXYXXXXYXW345",
+  "543WXXXXXXXXW345",
+  "543WWWWWWWWWW345",
+  "543WXXXYYXXXW345",
+  "543WXXYZZYXXW345",
+  "543WXXXZZXXXW345",
+  "543WXXXZZXXXW345",
+  "543WWWWWWWWWW345",
+  "543WXYXXXXYXW345",
+  "543WXXXXXXXXW345",
+  "543WWWWWWWWWW345",
+  "5555555555555555",
+];
+
+const KEY = [
+  "................",
+  "................",
+  "................",
+  "................",
+  "...nnnn.........",
+  "..niiiln........",
+  ".nil..lnnnnnnnn.",
+  ".nil..liiiiiiiln",
+  ".nil..llllllllln",
+  "..nllllnnnnlnnln",
+  "...nnnn....ln.ln",
+  "...........nn.nn",
+  "................",
+  "................",
+  "................",
+  "................",
+];
+
+const TORCH_BASE = [
+  "...aaccccccaa...",
+  "....accccdca....",
+  ".....acccca.....",
+  "......aXXa......",
+  "......aXWa......",
+  "......aXWa......",
+  ".....aXXXWa.....",
+  "....aaaaaaaa....",
+];
+
+const SPIDER_BODY = [
+  ".....pppppp.....",
+  "....pvvvvvvp....",
+  "...pvRvvvvRvp...",
+  "...pvvvvvvvvp...",
+  "....pvvvvvvp....",
+  ".....pppppp.....",
 ];
 
 function recolor(rows, map) {
@@ -512,7 +593,258 @@ const SPR = {
     "................",
   ],
 
+  // ---- 2-bosqich kataklari ----
+  crack: [
+    "................",
+    "......k.........",
+    "......k.........",
+    ".....kk.........",
+    ".....k..........",
+    "....kk...k......",
+    "...k.k..k.......",
+    "..k...kkk.......",
+    "......k..k......",
+    ".....k....kk....",
+    "....k.......k...",
+    "...k........k...",
+    "............kk..",
+    "...........k....",
+    "................",
+    "................",
+  ],
+  bridge: [
+    "ZZZZZZZZZZZZZZZZ",
+    "WXXXXXXWXXXXXXXW",
+    "XrrrrrrXrrrrrrrX",
+    "XrXrrrrXrrrrXrrX",
+    "WXXXXXXWXXXXXXXW",
+    "ZZZZZZZZZZZZZZZZ",
+    "WXXXXXXXXXWXXXXW",
+    "XrrrrrrrrrXrrrrX",
+    "XrrrXrrrrrXrrXrX",
+    "WXXXXXXXXXWXXXXW",
+    "ZZZZZZZZZZZZZZZZ",
+    "WXXXXWXXXXXXXXXW",
+    "XrrrrXrrrrrrrrrX",
+    "XrrXrXrrrrXrrrrX",
+    "WXXXXWXXXXXXXXXW",
+    "ZZZZZZZZZZZZZZZZ",
+  ],
+  spike: [
+    "................",
+    "................",
+    "................",
+    "................",
+    "..c....c....c...",
+    "..c....c....c...",
+    ".dcf..dcf..dcf..",
+    ".dcf..dcf..dcf..",
+    ".dcf..dcf..dcf..",
+    "ddcffddcffddcff.",
+    "ddcffddcffddcff.",
+    "ddcffddcffddcff.",
+    "ddcffddcffddcff.",
+    "ddcffddcffddcff.",
+    "aaaaaaaaaaaaaaa.",
+    "................",
+  ],
+  spike_low: [
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "..c....c....c...",
+    ".dcf..dcf..dcf..",
+    ".dcf..dcf..dcf..",
+    "aaaaaaaaaaaaaaa.",
+    "................",
+  ],
+  spike_hole: [
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".aaa..aaa..aaa..",
+    "aaaaaaaaaaaaaaa.",
+    "................",
+  ],
+  torch_off: [
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".....affffa.....",
+  ].concat(TORCH_BASE),
+  torch_on_0: [
+    "................",
+    ".......y........",
+    "......yy........",
+    "......oyy.......",
+    ".....ooyyo......",
+    ".....oyyyo......",
+    "....qooyooq.....",
+    ".....qoooq......",
+  ].concat(TORCH_BASE),
+  torch_on_1: [
+    "................",
+    "........y.......",
+    "........yy......",
+    ".......yyo......",
+    "......oyyoo.....",
+    "......oyyyo.....",
+    ".....qooyooq....",
+    "......qoooq.....",
+  ].concat(TORCH_BASE),
+  key_s: KEY,
+  key_g: recolor(KEY, { i: "Y", l: "9", n: "A" }),
+  door_s: recolor(LOCK_DOOR, { W: "n", X: "l", Y: "i" }),
+  door_g: recolor(LOCK_DOOR, { W: "A", X: "9", Y: "Y" }),
+  heart_item: [
+    "................",
+    "................",
+    "................",
+    "...UUU...UUU....",
+    "..URRRU.URRRU...",
+    ".URSSRRURRRRRU..",
+    ".URSRRRRRRRRRU..",
+    ".URRRRRRRRRRRU..",
+    "..URRRRRRRRRU...",
+    "...URRRRRRRU....",
+    "....URRRRRU.....",
+    ".....URRRU......",
+    "......URU.......",
+    ".......U........",
+    "................",
+    "................",
+  ],
+  chest: [
+    "................",
+    "................",
+    "................",
+    "...WWWWWWWWWW...",
+    "..WXXXXXXXXXXW..",
+    "..WXrrrrrrrrXW..",
+    "..WYYYYYYYYYYW..",
+    "..WXXXXYYXXXXW..",
+    "..WWWWWYYWWWWW..",
+    "..WXXXXYYXXXXW..",
+    "..WXrrrrrrrrXW..",
+    "..WXrrrrrrrrXW..",
+    "..WYYYYYYYYYYW..",
+    "..WWWWWWWWWWWW..",
+    "................",
+    "................",
+  ],
+  // ---- Dushmanlar ----
+  snake_right_0: [
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "..........xxx...",
+    ".........xzzzx..",
+    ".........xzkzxuu",
+    "...xxx...xzzzx..",
+    "..xzzzx.xzzzx...",
+    ".xzzxzzxzzx.....",
+    "xzzx..xzzx......",
+    ".xx....xx.......",
+    "................",
+    "................",
+  ],
+  snake_right_1: [
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "..........xxx...",
+    ".........xzzzx..",
+    ".........xzkzx.u",
+    "........xzzzx.u.",
+    ".xxx...xzzzx....",
+    "xzzzx.xzzx......",
+    ".xzzxxzzx.......",
+    "..xxzzxx........",
+    "....xx..........",
+    "................",
+  ],
+  spider_0: [
+    "................",
+    "................",
+    "................",
+    "..v..........v..",
+    "...v........v...",
+    "....v......v....",
+  ].concat(SPIDER_BODY, [
+    "...v........v...",
+    "..v..........v..",
+    ".v............v.",
+    "................",
+  ]),
+  spider_1: [
+    "................",
+    "................",
+    "................",
+    "................",
+    ".v............v.",
+    "..vv........vv..",
+  ].concat(SPIDER_BODY, [
+    "..vv........vv..",
+    ".v............v.",
+    "................",
+    "................",
+  ]),
+
   // ---- HUD ikonkalar ----
+  ico_key: [
+    "..iii..",
+    ".i...i.",
+    "..iii..",
+    "...i...",
+    "...ii..",
+    "...i...",
+    "...ii..",
+  ],
+  ico_key_g: [
+    "..YYY..",
+    ".Y...Y.",
+    "..YYY..",
+    "...Y...",
+    "...YY..",
+    "...Y...",
+    "...YY..",
+  ],
+  ico_pick: [
+    ".ddddd.",
+    "d..X..d",
+    "...X...",
+    "...X...",
+    "...X...",
+    "...W...",
+  ],
   heart: [
     ".RR.RR.",
     "RSRRRRR",
@@ -580,6 +912,11 @@ const SPR = {
   ],
 };
 
+// vaqtli tikan — qizil taglik (doimiy tikandan farqi)
+SPR.tspike = recolor(SPR.spike, { a: "q" });
+SPR.tspike_low = recolor(SPR.spike_low, { a: "q" });
+SPR.tspike_hole = recolor(SPR.spike_hole, { a: "q" });
+
 const Sprites = {
   cache: {},
 
@@ -606,7 +943,7 @@ const Sprites = {
       this.cache[name] = this.make(SPR[name], false);
     }
     // chapga qarash — o'ngning ko'zgu aksi
-    ["dinov_right_0", "dinov_right_1", "dinov_push_right"].forEach((n) => {
+    ["dinov_right_0", "dinov_right_1", "dinov_push_right", "snake_right_0", "snake_right_1"].forEach((n) => {
       this.cache[n.replace("right", "left")] = this.make(SPR[n], true);
     });
   },
@@ -665,11 +1002,12 @@ const Level = {
   ROUND: "O*R",
   ENEMIES: "SXN",
 
-  // xaritadan o'yin holati
-  parse(level) {
+  // xaritadan o'yin holati. hasPick — kirka oldingi leveldan bor
+  parse(level, hasPick) {
     const h = level.map.length;
     const w = level.map[0].length;
     const grid = new Array(w * h);
+    const enemies = [];
     let px = 1;
     let py = 1;
     let totalBlue = 0;
@@ -677,29 +1015,44 @@ const Level = {
       for (let x = 0; x < w; x++) {
         let ch = level.map[y][x];
         if (ch === "P") { px = x; py = y; ch = "."; }
+        else if (ch === "S") { enemies.push(this.enemy("S", x, y, 1, 0)); ch = "."; }
+        else if (ch === "X") { enemies.push(this.enemy("X", x, y, 0, 1)); ch = "."; }
         if (ch === "*") totalBlue++;
+        if (ch === "$") totalBlue += CONFIG.CHEST_VALUE;
         grid[y * w + x] = ch;
       }
     }
     return {
-      level, w, h, grid,
+      level, w, h, grid, enemies,
       falling: new Uint8Array(w * h),
       moveFrom: new Int32Array(w * h).fill(-1),
       px, py, fromX: px, fromY: py,
       facing: "down",
       pushCount: 0, pushDir: null, pushing: false,
-      moved: false, steps: 0,
+      moved: false, steps: 0, swing: false,
+      t: 0,                 // dunyo tick hisoblagichi (vaqtli tikanlar)
+      crumble: [],          // { i, at } — yiqiluvchi pol
+      keysS: 0, keysG: 0, pick: !!hasPick,
       blue: 0, red: false, totalBlue,
       exitOpen: level.need <= 0,
       won: false,
+      fx: [],
     };
+  },
+
+  enemy(type, x, y, dx, dy) {
+    return { type, x, y, dx, dy, ox: x, oy: y, fromX: x, fromY: y, timer: 0, alive: true };
   },
 
   snapshot(st) {
     return {
       grid: st.grid.slice(),
       falling: st.falling.slice(),
+      enemies: st.enemies.map((e) => Object.assign({}, e)),
+      crumble: st.crumble.map((c) => Object.assign({}, c)),
+      t: st.t,
       px: st.px, py: st.py, facing: st.facing,
+      keysS: st.keysS, keysG: st.keysG, pick: st.pick,
       blue: st.blue, red: st.red, exitOpen: st.exitOpen,
     };
   },
@@ -707,13 +1060,18 @@ const Level = {
   restore(st, snap) {
     st.grid = snap.grid.slice();
     st.falling = snap.falling.slice();
+    st.enemies = snap.enemies.map((e) => Object.assign({}, e, { fromX: e.x, fromY: e.y }));
+    st.crumble = snap.crumble.map((c) => Object.assign({}, c));
+    st.t = snap.t;
     st.moveFrom.fill(-1);
     st.px = snap.px; st.py = snap.py;
     st.fromX = snap.px; st.fromY = snap.py;
     st.facing = snap.facing;
+    st.keysS = snap.keysS; st.keysG = snap.keysG; st.pick = snap.pick;
     st.blue = snap.blue; st.red = snap.red; st.exitOpen = snap.exitOpen;
     st.pushCount = 0; st.pushDir = null; st.pushing = false;
-    st.moved = false; st.won = false;
+    st.moved = false; st.won = false; st.swing = false;
+    st.fx = [];
   },
 
   // 02-fayl, 11-bo'lim
@@ -749,14 +1107,15 @@ const Level = {
     if (n("E") !== 1) errs.push("E " + V.count + ": " + n("E"));
     const needR = isBoss ? 0 : 1;
     if (n("R") !== needR) errs.push("R " + V.count + ": " + n("R"));
-    if (!isBoss && level.need > n("*") + 5 * n("$") - 1) errs.push(V.need);
+    if (!isBoss && level.need > n("*") + CONFIG.CHEST_VALUE * n("$") - 1) errs.push(V.need);
     if (n("k") < n("K") || n("j") < n("J")) errs.push(V.keys);
-    // boshlanishda hech narsa qimirlamasin
+    // boshlanishda hech narsa qimirlamasin (O1, O2)
+    const empty = (x, y) => at(x, y) === "." || this.ENEMIES.indexOf(at(x, y)) >= 0;
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         if (map[y][x] !== "O") continue;
         const below = at(x, y + 1);
-        let bad = below === "." ;
+        let bad = empty(x, y + 1);
         if (!bad && this.ROUND.indexOf(below) >= 0) {
           const left = at(x - 1, y) === "." && at(x - 1, y + 1) === ".";
           const right = at(x + 1, y) === "." && at(x + 1, y + 1) === ".";
@@ -783,32 +1142,79 @@ const Level = {
 
 /* ===================== 8. World (02-fayl qoidalari) ===================== */
 const World = {
-  idx(st, x, y) {
-    return y * st.w + x;
+  enemyAt(st, i) {
+    for (const e of st.enemies) {
+      if (e.alive && e.y * st.w + e.x === i) return e;
+    }
+    return null;
   },
 
-  // D1 (1-bosqichdagi kataklar)
+  // "." va unda hech kim (Dinov, dushman) yo'q
+  isFree(st, i) {
+    if (st.grid[i] !== ".") return false;
+    if (st.py * st.w + st.px === i) return false;
+    return !this.enemyAt(st, i);
+  },
+
+  isRound(ch) {
+    return ch === "O" || ch === "*" || ch === "R";
+  },
+
+  tPeriod(st) {
+    return st.level.tPeriod || CONFIG.T_PERIOD;
+  },
+
+  // vaqtli tikanlar: avval tPeriod tick yashirin, keyin tPeriod tick chiqib turadi
+  spikesOut(st) {
+    return Math.floor(st.t / this.tPeriod(st)) % 2 === 1;
+  },
+
+  // D1
   canEnter(st, ch) {
-    if (ch === "." || ch === ":" || ch === "*" || ch === "R") return true;
-    if (ch === "E") return st.exitOpen;
-    return false;
+    switch (ch) {
+      case ".": case ":": case "*": case "R": case "k": case "j": case "T": case "H": case "$":
+      case "C": case "c": case "=": case "^": case "t":
+        return true;
+      case "E": return st.exitOpen;
+      case "K": return st.keysS > 0;
+      case "J": return st.keysG > 0;
+      default: return false;
+    }
   },
 
-  // Bir tick. Qaytaradi: { events: [...], hit: bool, win: bool }
-  tick(st, dir) {
+  // Bir tick. dir — yo'nalish yoki null, act — "Harakat" tugmasi.
+  // Qaytaradi: { events: [...], hit: bool, win: bool }
+  tick(st, dir, act) {
     const w = st.w;
     const g = st.grid;
     const events = [];
     const updated = new Uint8Array(g.length);
+    st.t++;
     st.moveFrom.fill(-1);
     st.fromX = st.px;
     st.fromY = st.py;
     st.moved = false;
     st.pushing = false;
+    st.swing = false;
+    st.fx = [];
     let hit = false;
+    const oldI = st.py * w + st.px;
 
     // 1. Dinov
-    if (dir) {
+    if (act && st.pick) {
+      // D5: kirka — qarab turgan tomondagi % ni buzadi
+      st.pushCount = 0;
+      st.pushDir = null;
+      st.swing = true;
+      const fx = st.px + DIRS[st.facing][0];
+      const fy = st.py + DIRS[st.facing][1];
+      const fi = fy * w + fx;
+      if (g[fi] === "%") {
+        g[fi] = ".";
+        events.push("break");
+        st.fx.push({ x: fx, y: fy, kind: "dust" });
+      }
+    } else if (dir) {
       st.facing = dir;
       const dx = DIRS[dir][0];
       const dy = DIRS[dir][1];
@@ -819,7 +1225,7 @@ const World = {
       if (t === "O" && dy === 0) {
         // D4: faqat gorizontal itarish, 2 tick bosib turish
         const bi = ti + dx;
-        if (g[bi] === "." && !st.falling[ti]) {
+        if (this.isFree(st, bi) && !st.falling[ti]) {
           st.pushCount = st.pushDir === dir ? st.pushCount + 1 : 1;
           st.pushDir = dir;
           st.pushing = true;
@@ -846,19 +1252,28 @@ const World = {
         st.pushDir = null;
         if (this.canEnter(st, t)) {
           if (t === ":") { g[ti] = "."; events.push("dig"); }
+          else if (t === "K") { st.keysS--; g[ti] = "."; events.push("door"); }
+          else if (t === "J") { st.keysG--; g[ti] = "."; events.push("door"); }
+          if (this.enemyAt(st, ti)) hit = true; // D3: dushman katagiga kirdi
           st.px = tx;
           st.py = ty;
           st.moved = true;
           st.steps++;
           events.push("step");
+        } else if (t === "K" || t === "J") {
+          events.push("locked");
         }
       }
     } else {
       st.pushCount = 0;
       st.pushDir = null;
     }
+    // D8: yiqiluvchi poldan chiqib ketdi
+    if (st.moved && g[oldI] === "=" && !st.crumble.some((c) => c.i === oldI)) {
+      st.crumble.push({ i: oldI, at: st.t + CONFIG.CRUMBLE_TICKS });
+    }
 
-    // 2. Toshlar: pastdan yuqoriga, chapdan o'ngga (O1, O3, O4)
+    // 2. Toshlar: pastdan yuqoriga, chapdan o'ngga (O1–O5)
     for (let y = st.h - 2; y >= 1; y--) {
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
@@ -870,37 +1285,100 @@ const World = {
           continue;
         }
         if (g[b] === ".") {
-          g[b] = "O";
-          g[i] = ".";
-          st.falling[b] = 1;
-          st.falling[i] = 0;
-          updated[b] = 1;
-          st.moveFrom[b] = i;
-        } else if (st.falling[i]) {
+          // O1 (+O5: ostidagi dushman o'ladi)
+          const en = this.enemyAt(st, b);
+          if (en) {
+            en.alive = false;
+            events.push("kill");
+            st.fx.push({ x: en.x, y: en.y, kind: "kill" });
+          }
+          this.moveStone(st, i, b, updated);
+          continue;
+        }
+        if (this.isRound(g[b]) && !st.falling[b]) {
+          // O2: dumalash
+          let n = -1;
+          if (this.isFree(st, i - 1) && this.isFree(st, b - 1)) n = i - 1;
+          else if (this.isFree(st, i + 1) && this.isFree(st, b + 1)) n = i + 1;
+          if (n >= 0) {
+            this.moveStone(st, i, n, updated);
+            events.push("roll");
+            continue;
+          }
+        }
+        if (st.falling[i]) {
+          // O3
           st.falling[i] = 0;
           events.push("land");
         }
       }
     }
 
-    // 3–4. Dinamik kataklar va dushmanlar — 2-bosqichda
+    // 3. Dinamik kataklar: yiqiluvchi pol (vaqtli tikan holati st.t dan hisoblanadi)
+    for (let k = st.crumble.length - 1; k >= 0; k--) {
+      const c = st.crumble[k];
+      if (st.t >= c.at) {
+        if (g[c.i] === "=") {
+          g[c.i] = ".";
+          events.push("crumble");
+          st.fx.push({ x: c.i % w, y: Math.floor(c.i / w), kind: "dust" });
+        }
+        st.crumble.splice(k, 1);
+      }
+    }
+
+    // 4. Dushmanlar
+    for (const e of st.enemies) {
+      e.fromX = e.x;
+      e.fromY = e.y;
+      if (!e.alive) continue;
+      e.timer++;
+      if (e.timer < CONFIG.ENEMY_STEP) continue;
+      e.timer = 0;
+      const ni = (e.y + e.dy) * w + (e.x + e.dx);
+      if (g[ni] === "." && !this.enemyAt(st, ni)) {
+        e.x += e.dx;
+        e.y += e.dy;
+      } else {
+        e.dx = -e.dx;
+        e.dy = -e.dy;
+      }
+    }
 
     // 5. Zarba
+    const pi = st.py * w + st.px;
+    if (g[pi] === "^") hit = true;
+    if (g[pi] === "t" && this.spikesOut(st)) hit = true;
+    for (const e of st.enemies) {
+      if (!e.alive) continue;
+      if (e.x === st.px && e.y === st.py) hit = true;
+      // bir-biridan o'tib ketish
+      if (e.fromX === st.px && e.fromY === st.py && e.x === st.fromX && e.y === st.fromY) hit = true;
+    }
     if (hit) {
-      events.push("crush");
+      events.push("hurt");
       return { events, hit: true, win: false };
     }
 
     // 6. Yig'ish va chiqish
-    const pi = st.py * w + st.px;
-    if (g[pi] === "*") {
-      g[pi] = ".";
-      st.blue++;
-      events.push("blue");
-    } else if (g[pi] === "R") {
-      g[pi] = ".";
-      st.red = true;
-      events.push("red");
+    switch (g[pi]) {
+      case "*": g[pi] = "."; st.blue++; events.push("blue"); break;
+      case "R": g[pi] = "."; st.red = true; events.push("red"); break;
+      case "k": g[pi] = "."; st.keysS++; events.push("key"); break;
+      case "j": g[pi] = "."; st.keysG++; events.push("key"); break;
+      case "T": g[pi] = "."; st.pick = true; events.push("pick"); break;
+      case "H": g[pi] = "."; events.push("heart"); break;
+      case "$":
+        g[pi] = ".";
+        st.blue += CONFIG.CHEST_VALUE;
+        events.push("chest");
+        break;
+      case "C":
+        g[pi] = "c"; // yongan mash'ala
+        events.push("checkpoint");
+        st.fx.push({ x: st.px, y: st.py, kind: "spark" });
+        break;
+      default: break;
     }
     if (!st.exitOpen && st.blue >= st.level.need) {
       st.exitOpen = true;
@@ -913,9 +1391,19 @@ const World = {
     }
     return { events, hit: false, win: false };
   },
+
+  moveStone(st, from, to, updated) {
+    const g = st.grid;
+    g[to] = "O";
+    g[from] = ".";
+    st.falling[to] = 1;
+    st.falling[from] = 0;
+    updated[to] = 1;
+    st.moveFrom[to] = from;
+  },
 };
 
-/* ===================== 9. Enemies, Bosses (2- va 3-bosqichda) ===================== */
+/* ===================== 9. Enemies (World.tick ichida), Bosses (3-bosqichda) ===================== */
 
 /* ===================== 10. Render ===================== */
 const Render = {
@@ -1062,25 +1550,59 @@ const Render = {
     const x1 = Math.min(st.w - 1, Math.floor((camX + CONFIG.LOGIC_W) / T));
     const y1 = Math.min(st.h - 1, Math.floor((camY + fieldH) / T));
 
+    // vaqtli tikan holati
+    const per = World.tPeriod(st);
+    const tOut = World.spikesOut(st);
+    const tWarn = !tOut && (st.t % (2 * per)) >= per - CONFIG.T_WARN;
+    const flame = Math.floor(now / CONFIG.FLAME_MS) % 2;
+
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const ch = st.grid[y * st.w + x];
         const px = x * T;
         const py = y * T;
-        if (ch === "#") { this.spr("wall", px, py); continue; }
-        if (ch === ":") { this.spr("leaf", px, py); continue; }
-        this.spr("floor", px, py);
-        if (ch === "*" || ch === "R") {
-          this.spr(ch === "*" ? "gem_blue" : "gem_red", px, py);
-          this.sparkle(px, py, x * 7 + y * 13, now);
-        } else if (ch === "E") {
-          this.spr(st.exitOpen ? "door_open" : "door_closed", px, py);
-          if (st.exitOpen) {
-            const p = 0.25 + 0.2 * Math.sin(now / 200);
-            ctx.globalAlpha = p;
-            this.rect(px + 5, py + 4, 6, 10, CONFIG.COLORS.neon);
-            ctx.globalAlpha = 1;
+        switch (ch) {
+          case "#": this.spr("wall", px, py); continue;
+          case "%": this.spr("wall", px, py); this.spr("crack", px, py); continue;
+          case ":": this.spr("leaf", px, py); continue;
+          case "K": this.spr("door_s", px, py); continue;
+          case "J": this.spr("door_g", px, py); continue;
+          case "=": {
+            const c = st.crumble.find((q) => q.i === y * st.w + x);
+            const shake = c ? (Math.floor(now / 50) % 2 ? 1 : -1) : 0;
+            this.spr("floor", px, py);
+            this.spr("bridge", px + shake, py);
+            if (c) this.spr("crack", px + shake, py);
+            continue;
           }
+          default: break;
+        }
+        this.spr("floor", px, py);
+        switch (ch) {
+          case "*":
+          case "R":
+            this.spr(ch === "*" ? "gem_blue" : "gem_red", px, py);
+            this.sparkle(px, py, x * 7 + y * 13, now);
+            break;
+          case "E":
+            this.spr(st.exitOpen ? "door_open" : "door_closed", px, py);
+            if (st.exitOpen) {
+              const p = 0.25 + 0.2 * Math.sin(now / 200);
+              ctx.globalAlpha = p;
+              this.rect(px + 5, py + 4, 6, 10, CONFIG.COLORS.neon);
+              ctx.globalAlpha = 1;
+            }
+            break;
+          case "k": this.spr("key_s", px, py); this.sparkle(px, py, x * 5 + y, now); break;
+          case "j": this.spr("key_g", px, py); this.sparkle(px, py, x * 5 + y, now); break;
+          case "T": this.spr("pickaxe", px, py); this.sparkle(px, py, x + y * 3, now); break;
+          case "H": this.spr("heart_item", px, py + (Math.floor(now / 400) % 2)); break;
+          case "$": this.spr("chest", px, py); this.sparkle(px, py, x * 3 + y * 5, now); break;
+          case "C": this.spr("torch_off", px, py); break;
+          case "c": this.spr("torch_on_" + flame, px, py); break;
+          case "^": this.spr("spike", px, py); break;
+          case "t": this.spr(tOut ? "tspike" : (tWarn ? "tspike_low" : "tspike_hole"), px, py); break;
+          default: break;
         }
       }
     }
@@ -1103,11 +1625,37 @@ const Render = {
       }
     }
 
+    // dushmanlar
+    for (const e of st.enemies) {
+      if (!e.alive) continue;
+      const ex = (e.fromX + (e.x - e.fromX) * a) * T;
+      const ey = (e.fromY + (e.y - e.fromY) * a) * T;
+      const fr = Math.floor(now / 250) % 2;
+      if (e.type === "X") {
+        // o'rgimchak ipi — boshlang'ich joyidan yuqoriga
+        const top = Math.min(e.oy, e.y) * T;
+        ctx.globalAlpha = 0.7;
+        this.rect(ex + 7, top, 1, Math.max(0, ey + 6 - top), CONFIG.COLORS.thread);
+        ctx.globalAlpha = 1;
+        this.spr("spider_" + fr, ex, ey);
+      } else {
+        this.spr("snake_" + (e.dx < 0 ? "left" : "right") + "_" + fr, ex, ey);
+      }
+    }
+
     // Dinov
     const hurt = Game.mode === "hurt";
     if (!hurt || Math.floor(now / 80) % 2 === 0) {
       this.spr(this.dinovSprite(st, a, now), dX * T, dY * T);
     }
+    // kirka bilan urish
+    if (st.swing && Game.mode === "play" && a < 0.8) {
+      const d = DIRS[st.facing];
+      this.spr("pickaxe", (st.px + d[0] * 0.6) * T, (st.py + d[1] * 0.6) * T);
+    }
+
+    // effektlar
+    this.effects(now);
 
     if (Game.debug) {
       ctx.fillStyle = CONFIG.COLORS.grid;
@@ -1117,6 +1665,27 @@ const Render = {
     ctx.restore();
 
     if (hurt) this.rect(0, CONFIG.HUD_H, CONFIG.LOGIC_W, fieldH, CONFIG.COLORS.hurt);
+  },
+
+  effects(now) {
+    const T = CONFIG.TILE;
+    const colors = { dust: "#8C8C80", kill: "#FF3B3B", spark: "#FFC83D" };
+    Game.fx = Game.fx.filter((f) => now - f.t0 < CONFIG.FX_MS);
+    for (const f of Game.fx) {
+      const k = (now - f.t0) / CONFIG.FX_MS;
+      const r = 2 + k * 7;
+      const cx = f.x * T + 7;
+      const cy = f.y * T + 7;
+      this.ctx.globalAlpha = 1 - k;
+      const c = colors[f.kind] || "#FFFFFF";
+      this.rect(Math.round(cx - r), Math.round(cy - r), 2, 2, c);
+      this.rect(Math.round(cx + r), Math.round(cy - r), 2, 2, c);
+      this.rect(Math.round(cx - r), Math.round(cy + r), 2, 2, c);
+      this.rect(Math.round(cx + r), Math.round(cy + r), 2, 2, c);
+      this.rect(Math.round(cx), Math.round(cy - r * 1.3), 2, 2, c);
+      this.rect(Math.round(cx), Math.round(cy + r * 1.3), 2, 2, c);
+      this.ctx.globalAlpha = 1;
+    }
   },
 
   dinovSprite(st, a, now) {
@@ -1150,7 +1719,20 @@ const Render = {
     const done = st.exitOpen;
     this.text(st.blue + "/" + need, 44, 6, done ? C.neon : C.blue);
     this.spr(st.red ? "ico_red" : "ico_red_off", 72, 5);
-    this.text(st.level.id, 118, 6, C.gold, 1, "right");
+    // inventar: kalitlar va kirka
+    let ix = 83;
+    if (st.keysS > 0) {
+      this.spr("ico_key", ix, 4);
+      if (st.keysS > 1) this.text(String(st.keysS), ix + 7, 6, C.silver);
+      ix += st.keysS > 1 ? 12 : 8;
+    }
+    if (st.keysG > 0) {
+      this.spr("ico_key_g", ix, 4);
+      if (st.keysG > 1) this.text(String(st.keysG), ix + 7, 6, C.gold);
+      ix += st.keysG > 1 ? 12 : 8;
+    }
+    if (st.pick) this.spr("ico_pick", ix, 5);
+    this.text(st.level.id, 140, 6, C.gold, 1, "right");
     this.spr("pause", 147, 4);
     this.rect(0, CONFIG.HUD_H - 1, CONFIG.LOGIC_W, 1, "#1C1C1C");
   },
@@ -1203,11 +1785,15 @@ const Screens = {
     R.spr("gem_red", 114, 112 - bob, 1);
     R.spr(name, W / 2 - 24, 96, 3);
     if (Math.floor(now / CONFIG.BLINK_MS) % 2 === 0) {
-      R.text(TEXT.tapToStart, W / 2, 160, C.neon, 1, "center");
+      R.text(TEXT.tapToStart, W / 2, Game.debug ? 152 : 160, C.neon, 1, "center");
     }
     R.text(CONFIG.VERSION, W / 2, 196, C.dim, 1, "center");
     if (Game.debug) {
-      this.buttons = LEVELS.map((lv, i) => ({ x: 8 + i * 36, y: 176, w: 32, h: 12, label: lv.id, action: "lvl" + i, primary: false }));
+      // debug: barcha levellar ochiq (4 tadan qator)
+      this.buttons = LEVELS.map((lv, i) => ({
+        x: 8 + (i % 4) * 37, y: 162 + Math.floor(i / 4) * 14, w: 33, h: 12,
+        label: lv.id, action: "lvl" + i, primary: false,
+      }));
       this.buttons.forEach((b) => R.button(b));
     } else {
       this.buttons = [];
@@ -1236,13 +1822,14 @@ const Screens = {
         break;
       }
       case "pause": {
-        R.panel(14, 56, W - 28, 92);
-        R.text(TEXT.pause, W / 2, 66, C.neon, 2, "center");
+        R.panel(14, 50, W - 28, 112);
+        R.text(TEXT.pause, W / 2, 60, C.neon, 2, "center");
         this.buttons = this.makeButtons([
           [TEXT.resume, "resume"],
+          [TEXT.fromCheckpoint, "checkpoint"],
           [TEXT.restart, "restart"],
           [TEXT.toMenu, "menu"],
-        ], 86);
+        ], 78);
         break;
       }
       case "won": {
@@ -1308,9 +1895,16 @@ const Game = {
   errors: [],
   debug: false,
   debugTaps: 0,
+  actPending: false,
+  fx: [],
   cam: { x: 0, y: 0, snapNext: true },
   toast: "",
   toastUntil: 0,
+
+  // kirka oldingi levellardan birida topilgan bo'lsa — doim Dinovda (GDD 6)
+  pickFromEarlier(i) {
+    return LEVELS.slice(0, i).some((lv) => lv.map.some((row) => row.indexOf("T") >= 0));
+  },
 
   startLevel(i) {
     const lv = LEVELS[i];
@@ -1318,11 +1912,13 @@ const Game = {
     this.errors = Level.validate(lv);
     if (this.errors.length) console.warn("validateLevel " + lv.id + ":", this.errors);
     if (!this.debug) this.errors = [];
-    this.st = Level.parse(lv);
+    this.st = Level.parse(lv, this.pickFromEarlier(i));
     this.snap = Level.snapshot(this.st);
     this.hearts = CONFIG.MAX_HEARTS;
     this.deaths = 0;
     this.ticks = 0;
+    this.fx = [];
+    this.actPending = false;
     this.cam.snapNext = true;
     this.toast = "";
     this.mode = "intro";
@@ -1354,29 +1950,53 @@ const Game = {
   tick() {
     if (this.mode === "play") {
       this.ticks++;
-      const res = World.tick(this.st, Input.take());
-      if (res.events.includes("open")) this.showToast(TEXT.exitOpen);
+      const act = this.actPending;
+      this.actPending = false;
+      const st = this.st;
+      const res = World.tick(st, Input.take(), act);
+      const now = performance.now();
+      st.fx.forEach((f) => this.fx.push({ x: f.x, y: f.y, kind: f.kind, t0: now }));
+      const ev = res.events;
       if (res.hit) {
         this.hearts--;
         this.deaths++;
         this.hurtT = 0;
         this.mode = "hurt";
-      } else if (res.win) {
-        this.finishLevel();
+        return;
       }
+      if (ev.includes("heart")) {
+        this.hearts = Math.min(CONFIG.MAX_HEARTS, this.hearts + 1);
+        this.showToast(TEXT.gotHeart);
+      }
+      if (ev.includes("key")) this.showToast(TEXT.gotKey);
+      if (ev.includes("pick")) this.showToast(TEXT.gotPick);
+      if (ev.includes("chest")) this.showToast(TEXT.gotChest);
+      if (ev.includes("locked")) this.showToast(TEXT.needKey);
+      if (ev.includes("open")) this.showToast(TEXT.exitOpen);
+      if (ev.includes("checkpoint")) {
+        // 02-fayl, 7: birinchi marta yonganda butun holat saqlanadi
+        this.snap = Level.snapshot(st);
+        this.showToast(TEXT.checkpoint);
+      }
+      if (res.win) this.finishLevel();
     } else if (this.mode === "hurt") {
       this.hurtT++;
       if (this.hurtT >= CONFIG.HURT_TICKS) {
         if (this.hearts <= 0) {
           this.mode = "lost";
         } else {
-          Level.restore(this.st, this.snap);
-          this.cam.snapNext = true;
-          Input.clear();
-          this.mode = "play";
+          this.restoreSnap();
         }
       }
     }
+  },
+
+  restoreSnap() {
+    Level.restore(this.st, this.snap);
+    this.cam.snapNext = true;
+    this.actPending = false;
+    Input.clear();
+    this.mode = "play";
   },
 
   finishLevel() {
@@ -1410,6 +2030,7 @@ const Game = {
   doAction(a) {
     if (!a) return;
     if (a === "resume") this.mode = "play";
+    else if (a === "checkpoint") this.restoreSnap(); // yurak kamaymaydi
     else if (a === "restart") this.startLevel(this.levelIndex);
     else if (a === "menu") { this.mode = "title"; this.st = null; }
     else if (a === "next") this.nextLevel();
@@ -1468,8 +2089,10 @@ const Game = {
     }
   },
 
+  // "Harakat" tugmasi (D5)
   action() {
-    // Kirka — 2-bosqichda (1-4 level)
+    if (this.mode === "intro") { this.mode = "play"; return; }
+    if (this.mode === "play" && this.st && this.st.pick) this.actPending = true;
   },
 
   togglePause() {
@@ -1484,6 +2107,8 @@ const Main = {
   fps: 0,
   fpsCount: 0,
   fpsTime: 0,
+  actEl: null,
+  actOn: null,
 
   start() {
     Game.debug = /[?&]debug=1/.test(location.search);
@@ -1497,6 +2122,7 @@ const Main = {
       c.imageSmoothingEnabled = false;
       c.drawImage(Sprites.get("pickaxe"), 0, 0);
     }
+    this.actEl = document.getElementById("act");
     document.addEventListener("visibilitychange", () => {
       if (document.hidden && Game.mode === "play") Game.mode = "pause";
       Input.clear();
@@ -1514,6 +2140,14 @@ const Main = {
     requestAnimationFrame((t) => this.frame(t));
   },
 
+  // kirka bo'lmasa Harakat tugmasi xira
+  updateActButton() {
+    const on = !!(Game.st && Game.st.pick && Game.mode !== "title");
+    if (on === this.actOn || !this.actEl) return;
+    this.actOn = on;
+    this.actEl.classList.toggle("off", !on);
+  },
+
   frame(now) {
     this.acc += Math.min(now - this.last, CONFIG.MAX_FRAME_MS);
     this.last = now;
@@ -1526,6 +2160,7 @@ const Main = {
     } else {
       this.acc = 0;
     }
+    this.updateActButton();
     Render.frame(this.acc / CONFIG.TICK_MS, now);
     this.fpsCount++;
     if (now - this.fpsTime >= 1000) {
