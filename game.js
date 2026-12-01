@@ -1,10 +1,10 @@
-// DINOV v0.3.0 — 2026-12-01
-// DINOV: Olmos Ovchisi — o'yin dvigateli (3-bosqich: o'yin qobig'i)
+// DINOV v0.4.0 — 2026-12-01
+// DINOV: Olmos Ovchisi — o'yin dvigateli (4-bosqich: APK)
 "use strict";
 
 /* ===================== 1. CONFIG ===================== */
 const CONFIG = {
-  VERSION: "v0.3.0",
+  VERSION: "v0.4.0",
   DATE: "2026-12-01",
   TILE: 16,
   VIEW_W: 10,
@@ -2188,6 +2188,10 @@ const Game = {
       case "worlds":
       case "settings": this.mode = "menu"; break;
       case "story": this.endStory(); break;
+      case "intro":
+      case "won":
+      case "lost":
+      case "end": this.mode = "menu"; this.st = null; break;
       default: break;
     }
   },
@@ -2296,6 +2300,15 @@ const Main = {
       }
       Input.clear();
     });
+    // APK: Android "orqaga" tugmasi (Capacitor App plagini)
+    const cap = window.Capacitor;
+    const capApp = cap && cap.Plugins && cap.Plugins.App;
+    if (capApp && capApp.addListener) {
+      capApp.addListener("backButton", () => {
+        if ((Game.mode === "menu" || Game.mode === "title") && !Game.confirmBox) capApp.exitApp();
+        else Game.back();
+      });
+    }
     if ("serviceWorker" in navigator && !window.Capacitor && location.protocol === "https:") {
       navigator.serviceWorker.register("sw.js").catch(() => {});
     }
