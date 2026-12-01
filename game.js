@@ -1,10 +1,10 @@
-// DINOV v0.2.0 — 2026-12-01
-// DINOV: Olmos Ovchisi — o'yin dvigateli (2-bosqich: 1-dunyo mexanikalari)
+// DINOV v0.3.0 — 2026-12-01
+// DINOV: Olmos Ovchisi — o'yin dvigateli (3-bosqich: o'yin qobig'i)
 "use strict";
 
 /* ===================== 1. CONFIG ===================== */
 const CONFIG = {
-  VERSION: "v0.2.0",
+  VERSION: "v0.3.0",
   DATE: "2026-12-01",
   TILE: 16,
   VIEW_W: 10,
@@ -31,10 +31,25 @@ const CONFIG = {
   FLAME_MS: 160,
   FX_MS: 360,
   FONT_H: 5,
+  // Tosh Kobra (GDD 7)
+  KOBRA: {
+    HP: 3,
+    LEN: 3,                    // bosh + 2 bo'g'in
+    STEP: [4, 3, 2],           // necha tickda 1 katak (har zarbadan keyin tezlashadi)
+    SPIT: [26, 20, 14],        // zahar tupurish oralig'i (tick)
+    HURT_TICKS: 10,            // zarbadan keyin daxlsizlik
+  },
+  // Ovoz
+  VOL_SFX: 0.5,
+  VOL_MUSIC: 0.22,
+  MUSIC_LOOKAHEAD: 0.12,       // sekund
+  MUSIC_TIMER_MS: 30,
+  VIBRO_SHORT: 25,
+  VIBRO_LONG: 120,
   COLORS: {
     bg: "#0A0A0A", neon: "#39FF14", text: "#F2F2F2", heart: "#FF3B3B",
     blue: "#3EC8FF", red: "#FF2E63", gold: "#FFC83D", dim: "#6A6A6A",
-    silver: "#C8D0D8", thread: "#C8C8C8",
+    silver: "#C8D0D8", thread: "#C8C8C8", locked: "#2A2A2A",
     panel: "rgba(10,10,10,0.88)", shade: "rgba(0,0,0,0.55)", hurt: "rgba(255,59,59,0.25)",
     grid: "rgba(255,255,255,0.12)", error: "#FF5555", btn: "#141414",
   },
@@ -46,12 +61,39 @@ const TEXT = {
   subtitle: "OLMOS OVCHISI",
   tapToStart: "Boshlash uchun teging",
   tapToPlay: "O'ynash uchun teging",
+  tapNext: "Davom etish uchun teging",
+  skipStory: "O'tkazish >>",
+  // bosh menyu
+  cont: "Davom etish",
+  newGame: "Yangi o'yin",
+  levels: "Levellar",
+  settings: "Sozlamalar",
+  back: "< Orqaga",
+  newGameAsk: "Progress o'chadi. Yangidan boshlaysizmi?",
+  resetAsk: "Butun progress o'chiriladi. Ishonchingiz komilmi?",
+  yesBtn: "Ha",
+  noBtn: "Yo'q",
+  // xarita
+  worldMap: "Dunyo xaritasi",
+  worlds: ["Yashil Ibodatxona", "Temir Qal'a", "Muz Cho'qqisi"],
+  soon: "Tez orada",
+  locked: "Yopiq",
+  // sozlamalar
+  sound: "Ovoz",
+  music: "Musiqa",
+  vibro: "Vibratsiya",
+  on: "yoniq",
+  off: "o'chiq",
+  resetProgress: "Progressni o'chirish",
+  progressReset: "Progress o'chirildi",
+  // pauza va o'yin
   pause: "Pauza",
   resume: "Davom etish",
   fromCheckpoint: "Checkpointdan qayta",
   restart: "Levelni qayta boshlash",
   toMenu: "Menyuga chiqish",
   won: "Level tugadi!",
+  bossWon: "Kobra yengildi!",
   diamonds: "Olmoslar",
   redGem: "Qizil olmos",
   yes: "bor",
@@ -62,8 +104,8 @@ const TEXT = {
   lost: "Yutqazdingiz",
   retry: "Qayta urinish",
   menu: "Menyu",
-  end1: "Hozircha shu!",
-  end2: "Yangi levellar tez orada.",
+  end1: "1-dunyo tugadi!",
+  end2: "2-dunyo tez orada.",
   exitOpen: "Eshik ochildi!",
   checkpoint: "Checkpoint!",
   gotKey: "Kalit olindi",
@@ -71,6 +113,8 @@ const TEXT = {
   gotHeart: "+1 yurak",
   gotChest: "Sandiq: +5 olmos",
   needKey: "Bu eshikka kalit kerak",
+  bossHit: "Zarba!",
+  newStones: "Yangi toshlar!",
   debugOn: "Debug yoqildi",
   debugOff: "Debug o'chdi",
   errors: "Xatolar",
@@ -89,8 +133,100 @@ const TEXT = {
   },
 };
 
-/* ===================== 3. Save (3-bosqichda) ===================== */
-// Saqlash 3-bosqichda qo'shiladi.
+/* ===================== 3. Save ===================== */
+const SAVE_KEY = "dinov_save_v1";
+
+const Save = {
+  data: null,
+
+  fresh() {
+    return {
+      version: 1,
+      current: LEVELS.length ? LEVELS[0].id : "1-1",
+      hasPickaxe: false,
+      levels: {},
+      seenStory: [],
+      settings: { sound: true, music: true, vibro: true },
+    };
+  },
+
+  load() {
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { raw = null; }
+    this.data = this.migrate(raw);
+  },
+
+  // eski/buzilgan saqlashni yangi tuzilmaga o'tkazish (o'chirmasdan)
+  migrate(d) {
+    const f = this.fresh();
+    if (!d || typeof d !== "object") return f;
+    if (typeof d.current === "string") f.current = d.current;
+    f.hasPickaxe = !!d.hasPickaxe;
+    if (d.levels && typeof d.levels === "object") f.levels = d.levels;
+    if (Array.isArray(d.seenStory)) f.seenStory = d.seenStory.filter((s) => typeof s === "string");
+    if (d.settings && typeof d.settings === "object") {
+      for (const k in f.settings) {
+        if (typeof d.settings[k] === "boolean") f.settings[k] = d.settings[k];
+      }
+    }
+    return f;
+  },
+
+  write() {
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.data)); } catch (e) { /* xotira yopiq */ }
+  },
+
+  level(id) {
+    return this.data.levels[id] || null;
+  },
+
+  isDone(id) {
+    const l = this.level(id);
+    return !!(l && l.done);
+  },
+
+  // natijani eng yaxshisi bilan birlashtirish
+  levelDone(id, res) {
+    const old = this.level(id) || { done: false, stars: 0, blue: 0, red: false, bestTime: null };
+    this.data.levels[id] = {
+      done: true,
+      stars: Math.max(old.stars || 0, res.stars),
+      blue: Math.max(old.blue || 0, res.blue),
+      red: !!(old.red || res.red),
+      bestTime: old.bestTime == null ? res.sec : Math.min(old.bestTime, res.sec),
+    };
+    this.write();
+  },
+
+  seen(id) {
+    return this.data.seenStory.indexOf(id) >= 0;
+  },
+
+  markSeen(id) {
+    if (!this.seen(id)) { this.data.seenStory.push(id); this.write(); }
+  },
+
+  hasProgress() {
+    return Object.keys(this.data.levels).length > 0 || this.data.seenStory.length > 0;
+  },
+
+  // sozlamalar saqlanadi, qolgani o'chadi
+  resetProgress() {
+    const settings = this.data.settings;
+    this.data = this.fresh();
+    this.data.settings = settings;
+    this.write();
+  },
+
+  setting(k) {
+    return !!this.data.settings[k];
+  },
+
+  toggle(k) {
+    this.data.settings[k] = !this.data.settings[k];
+    this.write();
+  },
+};
 
 /* ===================== 4. Input ===================== */
 const DIRS = {
@@ -161,7 +297,7 @@ const Input = {
         return;
       }
       if (e.code === "Space") { e.preventDefault(); Game.action(); }
-      else if (e.code === "Escape" || e.code === "KeyP") { e.preventDefault(); Game.togglePause(); }
+      else if (e.code === "Escape" || e.code === "KeyP") { e.preventDefault(); Game.back(); }
       else if (e.code === "Enter") { e.preventDefault(); Game.confirm(); }
       else if (e.code === "KeyN" && Game.debug) { Game.skipLevel(); }
     });
@@ -218,783 +354,195 @@ const Input = {
   },
 };
 
-/* ===================== 5. Audio (3-bosqichda) ===================== */
-// Ovoz va musiqa 3-bosqichda qo'shiladi.
-
-/* ===================== 6. Sprites ===================== */
-const PAL = {
-  // Dinov
-  k: "#111111", s: "#D9A066", h: "#6B4226", H: "#4A2D18", j: "#1A1A1A", J: "#333333",
-  g: "#39FF14", b: "#2B3A55", e: "#3B2A1E", r: "#7A5A3A",
-  // 1-dunyo: Yashil Ibodatxona
-  1: "#1E2B1C", 2: "#16211A", 3: "#6B7A5A", 4: "#8A9A76", 5: "#4A5640",
-  6: "#3F7D3A", 7: "#5FA052", 8: "#2E5E2A", 9: "#D4A73A",
-  // tosh, tikan
-  a: "#3A3A34", c: "#8C8C80", d: "#B8B8A8", f: "#5E5E54",
-  // ko'k olmos
-  B: "#3EC8FF", C: "#A8ECFF", D: "#1A7FB0", E: "#0D3F5C",
-  // qizil olmos / yurak
-  R: "#FF2E63", S: "#FF9AB4", T: "#A3123A", U: "#4F0A1C",
-  // eshik, yog'och
-  W: "#2A1A0E", X: "#5A3A1E", Y: "#FFC83D", Z: "#000000", G: "#39FF14", K: "#0F3F0A",
-  A: "#7A5A10",
-  // kumush
-  i: "#E8EEF4", l: "#A8B2BC", n: "#5A636C",
-  // olov
-  o: "#FF8A2A", y: "#FFE066", q: "#C0391B",
-  // ilon
-  z: "#8BC43F", x: "#3F6F1F", u: "#E04040",
-  // o'rgimchak
-  v: "#2A1F33", p: "#6A5580",
-  // UI
-  w: "#F2F2F2", m: "#3A3A3A",
+/* ===================== 5. Audio ===================== */
+// Effektlar: [to'lqin, boshlang'ich Hz, oxirgi Hz, davomiylik s, balandlik, kechikish s]
+// "noise" — shovqin (filtr chastotasi ikkinchi son).
+const SFX = {
+  step:   [["triangle", 140, 110, 0.04, 0.15, 0]],
+  dig:    [["noise", 1400, 0, 0.07, 0.35, 0]],
+  push:   [["square", 90, 70, 0.10, 0.25, 0]],
+  land:   [["noise", 500, 0, 0.12, 0.6, 0], ["triangle", 90, 45, 0.12, 0.5, 0]],
+  roll:   [["triangle", 160, 120, 0.08, 0.3, 0]],
+  blue:   [["square", 1320, 1320, 0.05, 0.3, 0], ["square", 1760, 1760, 0.08, 0.3, 0.05]],
+  red:    [["square", 880, 880, 0.07, 0.3, 0], ["square", 1175, 1175, 0.07, 0.3, 0.07], ["square", 1760, 1760, 0.14, 0.3, 0.14]],
+  key:    [["triangle", 1047, 1047, 0.06, 0.4, 0], ["triangle", 1568, 1568, 0.1, 0.4, 0.06]],
+  door:   [["square", 220, 330, 0.12, 0.3, 0], ["noise", 800, 0, 0.1, 0.2, 0.05]],
+  locked: [["square", 110, 100, 0.12, 0.25, 0]],
+  open:   [["square", 523, 523, 0.08, 0.3, 0], ["square", 659, 659, 0.08, 0.3, 0.08], ["square", 784, 784, 0.16, 0.3, 0.16]],
+  checkpoint: [["triangle", 392, 784, 0.25, 0.4, 0], ["noise", 3000, 0, 0.2, 0.15, 0]],
+  heart:  [["triangle", 660, 990, 0.15, 0.4, 0]],
+  chest:  [["square", 784, 784, 0.06, 0.3, 0], ["square", 988, 988, 0.06, 0.3, 0.06], ["square", 1319, 1319, 0.12, 0.3, 0.12]],
+  pick:   [["square", 523, 1047, 0.2, 0.3, 0]],
+  break:  [["noise", 900, 0, 0.18, 0.6, 0], ["square", 120, 60, 0.1, 0.3, 0]],
+  crumble:[["noise", 600, 0, 0.2, 0.4, 0]],
+  kill:   [["square", 440, 110, 0.2, 0.35, 0]],
+  hurt:   [["square", 300, 80, 0.3, 0.45, 0]],
+  lose:   [["triangle", 392, 392, 0.2, 0.4, 0], ["triangle", 330, 330, 0.2, 0.4, 0.2], ["triangle", 262, 196, 0.45, 0.4, 0.4]],
+  win:    [["square", 523, 523, 0.1, 0.3, 0], ["square", 659, 659, 0.1, 0.3, 0.1], ["square", 784, 784, 0.1, 0.3, 0.2], ["square", 1047, 1047, 0.3, 0.3, 0.3]],
+  spit:   [["triangle", 700, 1200, 0.1, 0.25, 0]],
+  bossHit:[["square", 200, 60, 0.35, 0.5, 0], ["noise", 700, 0, 0.3, 0.5, 0]],
+  bossDie:[["square", 300, 40, 0.8, 0.5, 0], ["noise", 400, 0, 0.8, 0.5, 0.1]],
+  newStones: [["noise", 2000, 0, 0.3, 0.25, 0]],
+  click:  [["square", 660, 660, 0.03, 0.2, 0]],
 };
 
-const GEM = [
-  "................",
-  "................",
-  "....EEEEEEEE....",
-  "...ECCBBBBDDE...",
-  "..ECCBBBBBBDDE..",
-  ".EEEEEEEEEEEEEE.",
-  ".ECCBBBBBBBBDDE.",
-  "..ECBBBBBBBBDE..",
-  "...ECBBBBBBDE...",
-  "....ECBBBBDE....",
-  ".....ECBBDE.....",
-  "......ECDE......",
-  ".......EE.......",
-  "................",
-  "................",
-  "................",
-];
-
-// qulfli eshik (kumush/oltin rang keyin almashtiriladi)
-const LOCK_DOOR = [
-  "..555555555555..",
-  ".54444444444445.",
-  "5443WWWWWWWW3445",
-  "543WXXXXXXXXW345",
-  "543WXYXXXXYXW345",
-  "543WXXXXXXXXW345",
-  "543WWWWWWWWWW345",
-  "543WXXXYYXXXW345",
-  "543WXXYZZYXXW345",
-  "543WXXXZZXXXW345",
-  "543WXXXZZXXXW345",
-  "543WWWWWWWWWW345",
-  "543WXYXXXXYXW345",
-  "543WXXXXXXXXW345",
-  "543WWWWWWWWWW345",
-  "5555555555555555",
-];
-
-const KEY = [
-  "................",
-  "................",
-  "................",
-  "................",
-  "...nnnn.........",
-  "..niiiln........",
-  ".nil..lnnnnnnnn.",
-  ".nil..liiiiiiiln",
-  ".nil..llllllllln",
-  "..nllllnnnnlnnln",
-  "...nnnn....ln.ln",
-  "...........nn.nn",
-  "................",
-  "................",
-  "................",
-  "................",
-];
-
-const TORCH_BASE = [
-  "...aaccccccaa...",
-  "....accccdca....",
-  ".....acccca.....",
-  "......aXXa......",
-  "......aXWa......",
-  "......aXWa......",
-  ".....aXXXWa.....",
-  "....aaaaaaaa....",
-];
-
-const SPIDER_BODY = [
-  ".....pppppp.....",
-  "....pvvvvvvp....",
-  "...pvRvvvvRvp...",
-  "...pvvvvvvvvp...",
-  "....pvvvvvvp....",
-  ".....pppppp.....",
-];
-
-function recolor(rows, map) {
-  return rows.map((row) => row.replace(/./g, (ch) => (map[ch] !== undefined ? map[ch] : ch)));
-}
-
-const SPR = {
-  // ---- Dinov: oldi (pastga) ----
-  dinov_down_0: [
-    "................",
-    "......hhhh......",
-    ".....hhhhhh.....",
-    ".....HHHHHH.....",
-    "...hhhhhhhhhh...",
-    ".....kssssk.....",
-    ".....skssks.....",
-    ".....kssssk.....",
-    ".....kkkkkk.....",
-    "......kkkk......",
-    "....JggggggJ....",
-    "...JjjjjgjjjJ...",
-    "...sJjjjgjjJs...",
-    ".....bbbbbb.....",
-    ".....bb..bb.....",
-    ".....ee..ee.....",
-  ],
-  dinov_down_1: [
-    "................",
-    "......hhhh......",
-    ".....hhhhhh.....",
-    ".....HHHHHH.....",
-    "...hhhhhhhhhh...",
-    ".....kssssk.....",
-    ".....skssks.....",
-    ".....kssssk.....",
-    ".....kkkkkk.....",
-    "......kkkk......",
-    "....JggggggJ....",
-    "...JjjjjgjjjJ...",
-    "...JjjjjgjjjJs..",
-    "...s.bbbbbb.....",
-    ".....bb...bb....",
-    ".....ee...ee....",
-  ],
-  // ---- Dinov: orqa (yuqoriga) ----
-  dinov_up_0: [
-    "................",
-    "......hhhh......",
-    ".....hhhhhh.....",
-    ".....HHHHHH.....",
-    "...hhhhhhhhhh...",
-    ".....kkkkkk.....",
-    ".....kkkkkk.....",
-    ".....skkkks.....",
-    "......kkkk......",
-    ".....gggggg.....",
-    "....JerrrreJ....",
-    "...JjrrrrrrjJ...",
-    "...sjerrrrejs...",
-    ".....bbbbbb.....",
-    ".....bb..bb.....",
-    ".....ee..ee.....",
-  ],
-  dinov_up_1: [
-    "................",
-    "......hhhh......",
-    ".....hhhhhh.....",
-    ".....HHHHHH.....",
-    "...hhhhhhhhhh...",
-    ".....kkkkkk.....",
-    ".....kkkkkk.....",
-    ".....skkkks.....",
-    "......kkkk......",
-    ".....gggggg.....",
-    "....JerrrreJ....",
-    "...JjrrrrrrjJ...",
-    "..sJjerrrrejJ...",
-    ".....bbbbbbs....",
-    "....bb...bb.....",
-    "....ee...ee.....",
-  ],
-  // ---- Dinov: yon (o'ngga; chapga = ko'zgu aksi) ----
-  dinov_right_0: [
-    "................",
-    ".....hhhh.......",
-    "....hhhhhh......",
-    "....HHHHHH......",
-    "..hhhhhhhhhhh...",
-    "....kkssss......",
-    "....kksskss.....",
-    "....kkssssss....",
-    "....kkkkkk......",
-    ".....kkkk.......",
-    "...rJgggggg.....",
-    "...rrjjjjjg.....",
-    "...rrjjjsj......",
-    ".....bbbb.......",
-    ".....bb.bb......",
-    ".....ee.ee......",
-  ],
-  dinov_right_1: [
-    "................",
-    ".....hhhh.......",
-    "....hhhhhh......",
-    "....HHHHHH......",
-    "..hhhhhhhhhhh...",
-    "....kkssss......",
-    "....kksskss.....",
-    "....kkssssss....",
-    "....kkkkkk......",
-    ".....kkkk.......",
-    "...rJgggggg.....",
-    "...rrjjjjjg.....",
-    "...rrjjjjsj.....",
-    ".....bbbb.......",
-    "....bb...bb.....",
-    "....ee...ee.....",
-  ],
-  dinov_push_right: [
-    "................",
-    "......hhhh......",
-    ".....hhhhhh.....",
-    ".....HHHHHH.....",
-    "...hhhhhhhhhhh..",
-    ".....kkssss.....",
-    ".....kksskss....",
-    ".....kkssssss...",
-    ".....kkkkkk.....",
-    "......kkkk......",
-    "...rJgggggg.....",
-    "...rrjjjjjjsss..",
-    "...rrjjjjj......",
-    "....bbbbb.......",
-    "...bb...bb......",
-    "..ee.....ee.....",
-  ],
-
-  // ---- Kataklar (1-dunyo) ----
-  floor: [
-    "1111111111111111",
-    "1111111111111111",
-    "1121111111111111",
-    "1111111111112111",
-    "1111111111111111",
-    "1111111211111111",
-    "1111111111111111",
-    "1111111111111111",
-    "1111111111111111",
-    "1111211111111121",
-    "1111111111111111",
-    "1111111111111111",
-    "1111111112111111",
-    "1111111111111111",
-    "1121111111111111",
-    "1111111111111111",
-  ],
-  wall: [
-    "5555555555555555",
-    "4444444544444445",
-    "4333333543333335",
-    "4333333543336635",
-    "4333333543367735",
-    "4336633543333335",
-    "4367773543333335",
-    "5555555555555555",
-    "4445444444454444",
-    "3335433333354333",
-    "3335433333354333",
-    "3665433333354336",
-    "6775433333354367",
-    "3335433663354333",
-    "3335436773354333",
-    "3335433333354333",
-  ],
-  leaf: [
-    "1886881188688118",
-    "8667668886776688",
-    "8677768867777688",
-    "8867688886776888",
-    "1888886688888681",
-    "8868867768688676",
-    "8677686776867777",
-    "8867688668866768",
-    "1888818888818888",
-    "8868888688866881",
-    "8677688676867768",
-    "8677768777686778",
-    "8867688676886768",
-    "1886881868818688",
-    "8888688888868888",
-    "1881188118811881",
-  ],
-  stone: [
-    "................",
-    ".....aaaaaa.....",
-    "...aaccccccaa...",
-    "..accddcccccfa..",
-    ".accddddccccffa.",
-    ".acddddcccccffa.",
-    "accddccccccccffa",
-    "acccccccccccfffa",
-    "accccccccccffffa",
-    "acccccccccfffffa",
-    "accccccccffffffa",
-    ".accccccffffffa.",
-    ".acccfffffffffa.",
-    "..affffffffffa..",
-    "...aaffffffaa...",
-    ".....aaaaaa.....",
-  ],
-  gem_blue: GEM,
-  gem_red: recolor(GEM, { E: "U", C: "S", B: "R", D: "T" }),
-  door_closed: [
-    "..555555555555..",
-    ".54444444444445.",
-    "5443WWWWWWWW3445",
-    "543WXXXXXXXXW345",
-    "543WXYXXXXYXW345",
-    "543WXXXXXXXXW345",
-    "543WXXXXXXXXW345",
-    "543WXXXXXXXXW345",
-    "543WWWWYYWWWW345",
-    "543WXXXYYXXXW345",
-    "543WXXXXXXXXW345",
-    "543WXYXXXXYXW345",
-    "543WXXXXXXXXW345",
-    "543WXXXXXXXXW345",
-    "543WWWWWWWWWW345",
-    "5555555555555555",
-  ],
-  door_open: [
-    "..555555555555..",
-    ".54444444444445.",
-    "5443GGGGGGGG3445",
-    "543GKKKKKKKKG345",
-    "543GKZZZZZZKG345",
-    "543GKZZZZZZKG345",
-    "543GKZZZZZZKG345",
-    "543GKZZZZZZKG345",
-    "543GKZZZZZZKG345",
-    "543GKZZZZZZKG345",
-    "543GKZZZZZZKG345",
-    "543GKZZZZZZKG345",
-    "543GKZZZZZZKG345",
-    "543GKZZZZZZKG345",
-    "543GGGGGGGGGG345",
-    "5555555555555555",
-  ],
-  pickaxe: [
-    "................",
-    "....aaaaaaaa....",
-    "..aaddddddddaa..",
-    ".adda..XX..adda.",
-    ".ad....XX....da.",
-    ".a.....XX.....a.",
-    ".......XX.......",
-    ".......XW.......",
-    ".......XW.......",
-    ".......XW.......",
-    ".......XW.......",
-    ".......XW.......",
-    ".......XW.......",
-    ".......XW.......",
-    ".......WW.......",
-    "................",
-  ],
-
-  // ---- 2-bosqich kataklari ----
-  crack: [
-    "................",
-    "......k.........",
-    "......k.........",
-    ".....kk.........",
-    ".....k..........",
-    "....kk...k......",
-    "...k.k..k.......",
-    "..k...kkk.......",
-    "......k..k......",
-    ".....k....kk....",
-    "....k.......k...",
-    "...k........k...",
-    "............kk..",
-    "...........k....",
-    "................",
-    "................",
-  ],
-  bridge: [
-    "ZZZZZZZZZZZZZZZZ",
-    "WXXXXXXWXXXXXXXW",
-    "XrrrrrrXrrrrrrrX",
-    "XrXrrrrXrrrrXrrX",
-    "WXXXXXXWXXXXXXXW",
-    "ZZZZZZZZZZZZZZZZ",
-    "WXXXXXXXXXWXXXXW",
-    "XrrrrrrrrrXrrrrX",
-    "XrrrXrrrrrXrrXrX",
-    "WXXXXXXXXXWXXXXW",
-    "ZZZZZZZZZZZZZZZZ",
-    "WXXXXWXXXXXXXXXW",
-    "XrrrrXrrrrrrrrrX",
-    "XrrXrXrrrrXrrrrX",
-    "WXXXXWXXXXXXXXXW",
-    "ZZZZZZZZZZZZZZZZ",
-  ],
-  spike: [
-    "................",
-    "................",
-    "................",
-    "................",
-    "..c....c....c...",
-    "..c....c....c...",
-    ".dcf..dcf..dcf..",
-    ".dcf..dcf..dcf..",
-    ".dcf..dcf..dcf..",
-    "ddcffddcffddcff.",
-    "ddcffddcffddcff.",
-    "ddcffddcffddcff.",
-    "ddcffddcffddcff.",
-    "ddcffddcffddcff.",
-    "aaaaaaaaaaaaaaa.",
-    "................",
-  ],
-  spike_low: [
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "..c....c....c...",
-    ".dcf..dcf..dcf..",
-    ".dcf..dcf..dcf..",
-    "aaaaaaaaaaaaaaa.",
-    "................",
-  ],
-  spike_hole: [
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    ".aaa..aaa..aaa..",
-    "aaaaaaaaaaaaaaa.",
-    "................",
-  ],
-  torch_off: [
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    ".....affffa.....",
-  ].concat(TORCH_BASE),
-  torch_on_0: [
-    "................",
-    ".......y........",
-    "......yy........",
-    "......oyy.......",
-    ".....ooyyo......",
-    ".....oyyyo......",
-    "....qooyooq.....",
-    ".....qoooq......",
-  ].concat(TORCH_BASE),
-  torch_on_1: [
-    "................",
-    "........y.......",
-    "........yy......",
-    ".......yyo......",
-    "......oyyoo.....",
-    "......oyyyo.....",
-    ".....qooyooq....",
-    "......qoooq.....",
-  ].concat(TORCH_BASE),
-  key_s: KEY,
-  key_g: recolor(KEY, { i: "Y", l: "9", n: "A" }),
-  door_s: recolor(LOCK_DOOR, { W: "n", X: "l", Y: "i" }),
-  door_g: recolor(LOCK_DOOR, { W: "A", X: "9", Y: "Y" }),
-  heart_item: [
-    "................",
-    "................",
-    "................",
-    "...UUU...UUU....",
-    "..URRRU.URRRU...",
-    ".URSSRRURRRRRU..",
-    ".URSRRRRRRRRRU..",
-    ".URRRRRRRRRRRU..",
-    "..URRRRRRRRRU...",
-    "...URRRRRRRU....",
-    "....URRRRRU.....",
-    ".....URRRU......",
-    "......URU.......",
-    ".......U........",
-    "................",
-    "................",
-  ],
-  chest: [
-    "................",
-    "................",
-    "................",
-    "...WWWWWWWWWW...",
-    "..WXXXXXXXXXXW..",
-    "..WXrrrrrrrrXW..",
-    "..WYYYYYYYYYYW..",
-    "..WXXXXYYXXXXW..",
-    "..WWWWWYYWWWWW..",
-    "..WXXXXYYXXXXW..",
-    "..WXrrrrrrrrXW..",
-    "..WXrrrrrrrrXW..",
-    "..WYYYYYYYYYYW..",
-    "..WWWWWWWWWWWW..",
-    "................",
-    "................",
-  ],
-  // ---- Dushmanlar ----
-  snake_right_0: [
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "..........xxx...",
-    ".........xzzzx..",
-    ".........xzkzxuu",
-    "...xxx...xzzzx..",
-    "..xzzzx.xzzzx...",
-    ".xzzxzzxzzx.....",
-    "xzzx..xzzx......",
-    ".xx....xx.......",
-    "................",
-    "................",
-  ],
-  snake_right_1: [
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "..........xxx...",
-    ".........xzzzx..",
-    ".........xzkzx.u",
-    "........xzzzx.u.",
-    ".xxx...xzzzx....",
-    "xzzzx.xzzx......",
-    ".xzzxxzzx.......",
-    "..xxzzxx........",
-    "....xx..........",
-    "................",
-  ],
-  spider_0: [
-    "................",
-    "................",
-    "................",
-    "..v..........v..",
-    "...v........v...",
-    "....v......v....",
-  ].concat(SPIDER_BODY, [
-    "...v........v...",
-    "..v..........v..",
-    ".v............v.",
-    "................",
-  ]),
-  spider_1: [
-    "................",
-    "................",
-    "................",
-    "................",
-    ".v............v.",
-    "..vv........vv..",
-  ].concat(SPIDER_BODY, [
-    "..vv........vv..",
-    ".v............v.",
-    "................",
-    "................",
-  ]),
-
-  // ---- HUD ikonkalar ----
-  ico_key: [
-    "..iii..",
-    ".i...i.",
-    "..iii..",
-    "...i...",
-    "...ii..",
-    "...i...",
-    "...ii..",
-  ],
-  ico_key_g: [
-    "..YYY..",
-    ".Y...Y.",
-    "..YYY..",
-    "...Y...",
-    "...YY..",
-    "...Y...",
-    "...YY..",
-  ],
-  ico_pick: [
-    ".ddddd.",
-    "d..X..d",
-    "...X...",
-    "...X...",
-    "...X...",
-    "...W...",
-  ],
-  heart: [
-    ".RR.RR.",
-    "RSRRRRR",
-    "RRRRRRR",
-    ".RRRRR.",
-    "..RRR..",
-    "...R...",
-  ],
-  heart_empty: [
-    ".UU.UU.",
-    "UTUUUUU",
-    "UUUUUUU",
-    ".UUUUU.",
-    "..UUU..",
-    "...U...",
-  ],
-  ico_blue: [
-    ".EEEEE.",
-    "ECBBBDE",
-    "EEEEEEE",
-    ".EBBBE.",
-    "..EBE..",
-    "...E...",
-  ],
-  ico_red: [
-    ".UUUUU.",
-    "USRRRTU",
-    "UUUUUUU",
-    ".URRRU.",
-    "..URU..",
-    "...U...",
-  ],
-  ico_red_off: [
-    ".mmmmm.",
-    "m.....m",
-    "mmmmmmm",
-    ".m...m.",
-    "..m.m..",
-    "...m...",
-  ],
-  star: [
-    "...Y...",
-    "..YYY..",
-    "YYYYYYY",
-    ".YYYYY.",
-    ".YY.YY.",
-    "YY...YY",
-  ],
-  star_off: [
-    "...m...",
-    "..mmm..",
-    "mmmmmmm",
-    ".mmmmm.",
-    ".mm.mm.",
-    "mm...mm",
-  ],
-  pause: [
-    "ww.ww",
-    "ww.ww",
-    "ww.ww",
-    "ww.ww",
-    "ww.ww",
-    "ww.ww",
-    "ww.ww",
-  ],
+// Musiqa: MIDI notalar, 0 = pauza. Har qadam = 1/8 nota. Original ohanglar.
+const SONGS = {
+  menu: {
+    bpm: 96, lead: "triangle", bass: "triangle",
+    notes: [69, 0, 72, 0, 76, 0, 74, 72, 69, 0, 0, 0, 67, 0, 69, 0, 72, 0, 74, 0, 76, 0, 79, 76, 74, 0, 0, 0, 72, 0, 0, 0],
+    bassNotes: [45, 0, 0, 0, 52, 0, 0, 0, 41, 0, 0, 0, 48, 0, 0, 0, 43, 0, 0, 0, 50, 0, 0, 0, 40, 0, 0, 0, 47, 0, 0, 0],
+  },
+  world1: {
+    bpm: 128, lead: "square", bass: "triangle",
+    notes: [69, 0, 72, 74, 76, 0, 74, 72, 69, 0, 67, 69, 72, 0, 0, 0, 69, 0, 72, 74, 76, 79, 76, 74, 72, 0, 74, 72, 69, 0, 0, 0,
+            76, 0, 79, 0, 81, 0, 79, 76, 74, 0, 72, 74, 76, 0, 0, 0, 72, 0, 74, 0, 72, 69, 67, 0, 69, 0, 0, 0, 0, 0, 0, 0],
+    bassNotes: [45, 0, 57, 0, 45, 0, 57, 0, 41, 0, 53, 0, 41, 0, 53, 0, 43, 0, 55, 0, 43, 0, 55, 0, 40, 0, 52, 0, 40, 0, 52, 0,
+                45, 0, 57, 0, 45, 0, 57, 0, 41, 0, 53, 0, 41, 0, 53, 0, 43, 0, 55, 0, 40, 0, 52, 0, 45, 0, 45, 0, 45, 0, 0, 0],
+  },
+  boss: {
+    bpm: 150, lead: "square", bass: "square",
+    notes: [64, 0, 64, 67, 64, 0, 62, 60, 59, 0, 60, 62, 64, 0, 0, 0, 64, 0, 64, 67, 70, 0, 69, 67, 64, 0, 62, 0, 64, 0, 0, 0],
+    bassNotes: [40, 40, 0, 40, 40, 0, 40, 0, 36, 36, 0, 36, 38, 0, 38, 0, 40, 40, 0, 40, 40, 0, 40, 0, 43, 0, 42, 0, 40, 0, 0, 0],
+  },
 };
 
-// vaqtli tikan — qizil taglik (doimiy tikandan farqi)
-SPR.tspike = recolor(SPR.spike, { a: "q" });
-SPR.tspike_low = recolor(SPR.spike_low, { a: "q" });
-SPR.tspike_hole = recolor(SPR.spike_hole, { a: "q" });
+const Sound = {
+  ctx: null,
+  master: null,
+  noiseBuf: null,
 
-const Sprites = {
-  cache: {},
-
-  make(rows, flip) {
-    const h = rows.length;
-    const w = rows[0].length;
-    const cv = document.createElement("canvas");
-    cv.width = w;
-    cv.height = h;
-    const cx = cv.getContext("2d");
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const ch = rows[y][flip ? w - 1 - x : x];
-        if (ch === "." || PAL[ch] === undefined) continue;
-        cx.fillStyle = PAL[ch];
-        cx.fillRect(x, y, 1, 1);
-      }
+  // Android: AudioContext faqat birinchi teginishdan keyin
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      try {
+        this.ctx = new AC();
+      } catch (e) { return; }
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 1;
+      this.master.connect(this.ctx.destination);
+      const len = Math.floor(this.ctx.sampleRate * 0.5);
+      this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     }
-    return cv;
+    if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+    Music.kick();
   },
 
-  init() {
-    for (const name in SPR) {
-      this.cache[name] = this.make(SPR[name], false);
+  suspend() {
+    if (this.ctx && this.ctx.state === "running") this.ctx.suspend().catch(() => {});
+  },
+
+  // bitta tovush: oscillator + gain konverti
+  tone(type, f0, f1, dur, vol, when, dest) {
+    const c = this.ctx;
+    const t = c.currentTime + when;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    g.connect(dest || this.master);
+    if (type === "noise") {
+      const src = c.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = c.createBiquadFilter();
+      flt.type = "lowpass";
+      flt.frequency.value = f0;
+      src.connect(flt);
+      flt.connect(g);
+      src.start(t);
+      src.stop(t + dur + 0.02);
+      return;
     }
-    // chapga qarash — o'ngning ko'zgu aksi
-    ["dinov_right_0", "dinov_right_1", "dinov_push_right", "snake_right_0", "snake_right_1"].forEach((n) => {
-      this.cache[n.replace("right", "left")] = this.make(SPR[n], true);
-    });
+    const o = c.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    o.connect(g);
+    o.start(t);
+    o.stop(t + dur + 0.02);
   },
 
-  get(name) {
-    return this.cache[name];
+  play(name) {
+    if (!this.ctx || this.ctx.state !== "running" || !Save.setting("sound")) return;
+    const parts = SFX[name];
+    if (!parts) return;
+    for (const p of parts) this.tone(p[0], p[1], p[2], p[3], p[4] * CONFIG.VOL_SFX, p[5]);
+  },
+
+  vibrate(ms) {
+    if (!Save.setting("vibro") || !navigator.vibrate) return;
+    try { navigator.vibrate(ms); } catch (e) { /* e'tiborsiz */ }
   },
 };
 
-/* Piksel shrift 3x5 (kichik harflar kattaga aylanadi) */
-const FONT = {
-  A: ["010", "101", "111", "101", "101"], B: ["110", "101", "110", "101", "110"],
-  C: ["011", "100", "100", "100", "011"], D: ["110", "101", "101", "101", "110"],
-  E: ["111", "100", "110", "100", "111"], F: ["111", "100", "110", "100", "100"],
-  G: ["011", "100", "101", "101", "011"], H: ["101", "101", "111", "101", "101"],
-  I: ["111", "010", "010", "010", "111"], J: ["001", "001", "001", "101", "010"],
-  K: ["101", "101", "110", "101", "101"], L: ["100", "100", "100", "100", "111"],
-  M: ["101", "111", "111", "101", "101"], N: ["110", "101", "101", "101", "101"],
-  O: ["010", "101", "101", "101", "010"], P: ["110", "101", "110", "100", "100"],
-  Q: ["010", "101", "101", "110", "011"], R: ["110", "101", "110", "101", "101"],
-  S: ["011", "100", "010", "001", "110"], T: ["111", "010", "010", "010", "010"],
-  U: ["101", "101", "101", "101", "111"], V: ["101", "101", "101", "010", "010"],
-  W: ["101", "101", "111", "111", "101"], X: ["101", "101", "010", "101", "101"],
-  Y: ["101", "101", "010", "010", "010"], Z: ["111", "001", "010", "100", "111"],
-  0: ["111", "101", "101", "101", "111"], 1: ["010", "110", "010", "010", "111"],
-  2: ["110", "001", "010", "100", "111"], 3: ["110", "001", "010", "001", "110"],
-  4: ["101", "101", "111", "001", "001"], 5: ["111", "100", "110", "001", "110"],
-  6: ["011", "100", "111", "101", "111"], 7: ["111", "001", "010", "010", "010"],
-  8: ["111", "101", "111", "101", "111"], 9: ["111", "101", "111", "001", "110"],
-  ".": ["0", "0", "0", "0", "1"], ",": ["00", "00", "00", "01", "10"],
-  ":": ["0", "1", "0", "1", "0"], "!": ["1", "1", "1", "0", "1"],
-  "?": ["110", "001", "010", "000", "010"], "'": ["1", "1", "0", "0", "0"],
-  "-": ["000", "000", "111", "000", "000"], "/": ["001", "001", "010", "100", "100"],
-  "(": ["01", "10", "10", "10", "01"], ")": ["10", "01", "01", "01", "10"],
-  "+": ["000", "010", "111", "010", "000"], "=": ["000", "111", "000", "111", "000"],
-  ">": ["100", "010", "001", "010", "100"], "<": ["001", "010", "100", "010", "001"],
-  " ": ["00", "00", "00", "00", "00"],
+// Oddiy sekvenser (oldindan rejalashtirish bilan)
+const Music = {
+  song: null,
+  name: null,
+  step: 0,
+  nextTime: 0,
+  timer: null,
+  bus: null,
+
+  midi(n) {
+    return 440 * Math.pow(2, (n - 69) / 12);
+  },
+
+  // qaysi ohang chalinishi kerak (null — jimlik)
+  want(name) {
+    this.name = name;
+    this.kick();
+  },
+
+  kick() {
+    const c = Sound.ctx;
+    const on = this.name && Save.data && Save.setting("music") && c;
+    if (!on) { this.stop(); return; }
+    if (this.song === SONGS[this.name] && this.timer) return;
+    this.stop();
+    this.song = SONGS[this.name];
+    if (!this.song) return;
+    this.bus = c.createGain();
+    this.bus.gain.value = CONFIG.VOL_MUSIC;
+    this.bus.connect(Sound.master);
+    this.step = 0;
+    this.nextTime = c.currentTime + 0.05;
+    this.timer = setInterval(() => this.schedule(), CONFIG.MUSIC_TIMER_MS);
+  },
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    if (this.bus) {
+      try { this.bus.disconnect(); } catch (e) { /* e'tiborsiz */ }
+    }
+    this.bus = null;
+    this.song = null;
+  },
+
+  schedule() {
+    const c = Sound.ctx;
+    if (!c || !this.song || c.state !== "running") return;
+    const s = this.song;
+    const stepDur = 60 / s.bpm / 2;
+    while (this.nextTime < c.currentTime + CONFIG.MUSIC_LOOKAHEAD) {
+      const when = this.nextTime - c.currentTime;
+      const n = s.notes[this.step % s.notes.length];
+      const b = s.bassNotes[this.step % s.bassNotes.length];
+      if (n) Sound.tone(s.lead, this.midi(n), 0, stepDur * 0.9, 0.35, Math.max(0, when), this.bus);
+      if (b) Sound.tone(s.bass, this.midi(b), 0, stepDur * 0.95, 0.5, Math.max(0, when), this.bus);
+      this.step++;
+      this.nextTime += stepDur;
+    }
+  },
 };
 
-function glyph(ch) {
-  if (ch === "—" || ch === "–") ch = "-";
-  if (ch === "ʻ" || ch === "ʼ" || ch === "‘" || ch === "’" || ch === "`") ch = "'";
-  return FONT[ch.toUpperCase()] || FONT["?"];
-}
 
-function textWidth(str, scale) {
-  const sc = scale || 1;
-  let w = 0;
-  for (const ch of str) w += glyph(ch)[0].length + 1;
-  return Math.max(0, w - 1) * sc;
-}
+/* ===================== 6. Sprites — sprites.js faylida ===================== */
 
 /* ===================== 7. Level ===================== */
 const Level = {
@@ -1008,6 +556,7 @@ const Level = {
     const w = level.map[0].length;
     const grid = new Array(w * h);
     const enemies = [];
+    let boss = null;
     let px = 1;
     let py = 1;
     let totalBlue = 0;
@@ -1017,6 +566,7 @@ const Level = {
         if (ch === "P") { px = x; py = y; ch = "."; }
         else if (ch === "S") { enemies.push(this.enemy("S", x, y, 1, 0)); ch = "."; }
         else if (ch === "X") { enemies.push(this.enemy("X", x, y, 0, 1)); ch = "."; }
+        else if (ch === "Z") { boss = this.boss(level.boss, x, y); ch = "."; }
         if (ch === "*") totalBlue++;
         if (ch === "$") totalBlue += CONFIG.CHEST_VALUE;
         grid[y * w + x] = ch;
@@ -1034,10 +584,29 @@ const Level = {
       crumble: [],          // { i, at } — yiqiluvchi pol
       keysS: 0, keysG: 0, pick: !!hasPick,
       blue: 0, red: false, totalBlue,
-      exitOpen: level.need <= 0,
+      exitOpen: !level.boss && level.need <= 0,
+      boss,
+      shots: [],            // boss tupugi (yuqoriga uchadi)
+      stoneSpots: boss ? this.stoneSpots(level.map, w, h) : [],
       won: false,
       fx: [],
     };
+  },
+
+  // Tosh Kobra (GDD 7): pastki yo'lakda sudraladi
+  boss(kind, x, y) {
+    return { kind, x, y, dir: 1, fromX: x, hp: CONFIG.KOBRA.HP, timer: 0, spitT: 0, hurtT: 0, alive: true };
+  },
+
+  // boss arenasidagi toshlar va ularning ostidagi barglar (tugasa qayta paydo bo'ladi)
+  stoneSpots(map, w, h) {
+    const spots = [];
+    for (let y = 0; y < h - 1; y++) {
+      for (let x = 0; x < w; x++) {
+        if (map[y][x] === "O") spots.push({ i: y * w + x, leaf: map[y + 1][x] === ":" });
+      }
+    }
+    return spots;
   },
 
   enemy(type, x, y, dx, dy) {
@@ -1054,6 +623,8 @@ const Level = {
       px: st.px, py: st.py, facing: st.facing,
       keysS: st.keysS, keysG: st.keysG, pick: st.pick,
       blue: st.blue, red: st.red, exitOpen: st.exitOpen,
+      boss: st.boss ? Object.assign({}, st.boss) : null,
+      shots: st.shots.map((q) => Object.assign({}, q)),
     };
   },
 
@@ -1069,6 +640,8 @@ const Level = {
     st.facing = snap.facing;
     st.keysS = snap.keysS; st.keysG = snap.keysG; st.pick = snap.pick;
     st.blue = snap.blue; st.red = snap.red; st.exitOpen = snap.exitOpen;
+    st.boss = snap.boss ? Object.assign({}, snap.boss, { fromX: snap.boss.x }) : null;
+    st.shots = snap.shots.map((q) => Object.assign({}, q, { fromY: q.y }));
     st.pushCount = 0; st.pushDir = null; st.pushing = false;
     st.moved = false; st.won = false; st.swing = false;
     st.fx = [];
@@ -1254,7 +827,7 @@ const World = {
           if (t === ":") { g[ti] = "."; events.push("dig"); }
           else if (t === "K") { st.keysS--; g[ti] = "."; events.push("door"); }
           else if (t === "J") { st.keysG--; g[ti] = "."; events.push("door"); }
-          if (this.enemyAt(st, ti)) hit = true; // D3: dushman katagiga kirdi
+          if (this.enemyAt(st, ti) || this.bossAt(st, tx, ty)) hit = true; // D3: dushman katagiga kirdi
           st.px = tx;
           st.py = ty;
           st.moved = true;
@@ -1282,6 +855,14 @@ const World = {
         if (st.px === x && st.py === y + 1) {
           // O4: tinch tosh — Dinov ushlab turadi; tushayotgan tosh — ezadi
           if (st.falling[i]) hit = true;
+          continue;
+        }
+        if (g[b] === "." && st.boss && y + 1 === st.boss.y) {
+          // boss yo'lagiga tushgan tosh sinadi; boshiga tegsa — zarba
+          this.stoneHitsBoss(st, x, events);
+          g[i] = ".";
+          st.falling[i] = 0;
+          st.fx.push({ x, y: y + 1, kind: "dust" });
           continue;
         }
         if (g[b] === ".") {
@@ -1345,8 +926,15 @@ const World = {
       }
     }
 
+    // 4b. Boss
+    if (st.boss) this.bossTick(st, events);
+
     // 5. Zarba
     const pi = st.py * w + st.px;
+    if (this.bossAt(st, st.px, st.py)) hit = true;
+    for (const q of st.shots) {
+      if (q.x === st.px && (q.y === st.py || (q.fromY === st.py && q.y === st.fromY && st.fromX === st.px))) hit = true;
+    }
     if (g[pi] === "^") hit = true;
     if (g[pi] === "t" && this.spikesOut(st)) hit = true;
     for (const e of st.enemies) {
@@ -1380,7 +968,7 @@ const World = {
         break;
       default: break;
     }
-    if (!st.exitOpen && st.blue >= st.level.need) {
+    if (!st.exitOpen && !st.boss && st.blue >= st.level.need) {
       st.exitOpen = true;
       events.push("open");
     }
@@ -1390,6 +978,99 @@ const World = {
       return { events, hit: false, win: true };
     }
     return { events, hit: false, win: false };
+  },
+
+  // boss egallagan kataklar: [bosh, bo'g'in, bo'g'in]
+  bossCells(st) {
+    const b = st.boss;
+    const out = [];
+    if (!b || !b.alive) return out;
+    for (let k = 0; k < CONFIG.KOBRA.LEN; k++) {
+      const x = b.x - b.dir * k;
+      if (st.grid[b.y * st.w + x] === ".") out.push(x);
+    }
+    return out;
+  },
+
+  bossAt(st, x, y) {
+    const b = st.boss;
+    if (!b || !b.alive || y !== b.y) return false;
+    return this.bossCells(st).indexOf(x) >= 0;
+  },
+
+  stoneHitsBoss(st, x, events) {
+    const b = st.boss;
+    if (!b.alive || x !== b.x || b.hurtT > 0) return;
+    b.hp--;
+    b.hurtT = CONFIG.KOBRA.HURT_TICKS;
+    st.fx.push({ x, y: b.y, kind: "kill" });
+    if (b.hp <= 0) {
+      b.alive = false;
+      st.shots = [];
+      st.exitOpen = true;
+      events.push("bossDie", "open");
+      for (let k = 0; k < CONFIG.KOBRA.LEN; k++) st.fx.push({ x: b.x - b.dir * k, y: b.y, kind: "kill" });
+    } else {
+      events.push("bossHit");
+    }
+  },
+
+  bossTick(st, events) {
+    const b = st.boss;
+    const K = CONFIG.KOBRA;
+    const w = st.w;
+    const g = st.grid;
+    b.fromX = b.x;
+    // tupuk yuqoriga uchadi
+    for (let k = st.shots.length - 1; k >= 0; k--) {
+      const q = st.shots[k];
+      q.fromY = q.y;
+      if (g[(q.y - 1) * w + q.x] === ".") q.y--;
+      else st.shots.splice(k, 1);
+    }
+    if (!b.alive) return;
+    if (b.hurtT > 0) b.hurtT--;
+    const lvl = Math.min(K.STEP.length - 1, K.HP - b.hp);
+    // sudralish
+    b.timer++;
+    if (b.timer >= K.STEP[lvl]) {
+      b.timer = 0;
+      if (g[b.y * w + b.x + b.dir] === ".") {
+        b.x += b.dir;
+      } else {
+        // orqaga burilish: dum bosh bo'ladi
+        const cells = this.bossCells(st);
+        b.x = cells[cells.length - 1];
+        b.fromX = b.x;
+        b.dir = -b.dir;
+      }
+    }
+    // zahar tupurish
+    b.spitT++;
+    if (b.spitT >= K.SPIT[lvl]) {
+      b.spitT = 0;
+      if (g[(b.y - 1) * w + b.x] === ".") {
+        st.shots.push({ x: b.x, y: b.y - 1, fromY: b.y });
+        events.push("spit");
+      }
+    }
+    // joyidagi toshlar tugasa va hech biri tushmayotgan bo'lsa — shiftdan yangilari tushadi
+    let busy = st.stoneSpots.some((sp) => g[sp.i] === "O");
+    for (let i = 0; i < g.length && !busy; i++) if (g[i] === "O" && st.falling[i]) busy = true;
+    if (!busy) {
+      const pi = st.py * w + st.px;
+      let any = false;
+      for (const sp of st.stoneSpots) {
+        const under = sp.i + w;
+        if (g[sp.i] !== "." || sp.i === pi || (sp.leaf && (g[under] !== "." || under === pi))) continue;
+        g[sp.i] = "O";
+        st.falling[sp.i] = 0;
+        if (sp.leaf) g[under] = ":";
+        st.fx.push({ x: sp.i % w, y: Math.floor(sp.i / w), kind: "spark" });
+        any = true;
+      }
+      if (any) events.push("newStones");
+    }
   },
 
   moveStone(st, from, to, updated) {
@@ -1403,7 +1084,7 @@ const World = {
   },
 };
 
-/* ===================== 9. Enemies (World.tick ichida), Bosses (3-bosqichda) ===================== */
+/* ===================== 9. Enemies, Bosses (World.tick ichida) ===================== */
 
 /* ===================== 10. Render ===================== */
 const Render = {
@@ -1498,6 +1179,7 @@ const Render = {
   },
 
   button(b) {
+    if (b.invisible) return;
     this.rect(b.x, b.y, b.w, b.h, CONFIG.COLORS.btn);
     const ctx = this.ctx;
     ctx.strokeStyle = b.primary ? CONFIG.COLORS.neon : CONFIG.COLORS.dim;
@@ -1511,12 +1193,12 @@ const Render = {
     ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     ctx.imageSmoothingEnabled = false;
     this.rect(0, 0, CONFIG.LOGIC_W, CONFIG.LOGIC_H, CONFIG.COLORS.bg);
-    if (Game.mode === "title") {
-      Screens.drawTitle(now);
-    } else if (Game.st) {
+    if (Game.inLevel()) {
       this.field(alpha, now);
       this.hud(now);
       Screens.drawOverlay(now);
+    } else {
+      Screens.drawMenu(now);
     }
     if (Game.toast && now < Game.toastUntil) {
       const tw = textWidth(Game.toast, 1) + 8;
@@ -1643,6 +1325,9 @@ const Render = {
       }
     }
 
+    // boss va tupuk
+    if (st.boss) this.drawBoss(st, a, now);
+
     // Dinov
     const hurt = Game.mode === "hurt";
     if (!hurt || Math.floor(now / 80) % 2 === 0) {
@@ -1665,6 +1350,24 @@ const Render = {
     ctx.restore();
 
     if (hurt) this.rect(0, CONFIG.HUD_H, CONFIG.LOGIC_W, fieldH, CONFIG.COLORS.hurt);
+  },
+
+  drawBoss(st, a, now) {
+    const T = CONFIG.TILE;
+    const b = st.boss;
+    for (const q of st.shots) {
+      const qy = q.fromY + (q.y - q.fromY) * a;
+      this.spr("spit", q.x * T, qy * T);
+    }
+    if (!b.alive) return;
+    if (b.hurtT > 0 && Math.floor(now / 70) % 2) return; // zarbadan keyin miltillaydi
+    const hx = b.fromX + (b.x - b.fromX) * a;
+    const cells = World.bossCells(st);
+    for (let k = cells.length - 1; k >= 1; k--) {
+      const wob = Math.floor(now / 200 + k) % 2;
+      this.spr("kobra_body", (hx - b.dir * k) * T, b.y * T + wob);
+    }
+    this.spr("kobra_head_" + (b.dir < 0 ? "left" : "right"), hx * T, b.y * T);
   },
 
   effects(now) {
@@ -1714,11 +1417,18 @@ const Render = {
     for (let i = 0; i < CONFIG.MAX_HEARTS; i++) {
       this.spr(i < Game.hearts ? "heart" : "heart_empty", 3 + i * 9, 5);
     }
-    this.spr("ico_blue", 34, 5);
-    const need = st.level.need;
-    const done = st.exitOpen;
-    this.text(st.blue + "/" + need, 44, 6, done ? C.neon : C.blue);
-    this.spr(st.red ? "ico_red" : "ico_red_off", 72, 5);
+    if (st.boss) {
+      // boss joni
+      for (let i = 0; i < CONFIG.KOBRA.HP; i++) {
+        this.spr(i < st.boss.hp ? "boss_pip" : "boss_pip_off", 38 + i * 9, 5);
+      }
+    } else {
+      this.spr("ico_blue", 34, 5);
+      const need = st.level.need;
+      const done = st.exitOpen;
+      this.text(st.blue + "/" + need, 44, 6, done ? C.neon : C.blue);
+      this.spr(st.red ? "ico_red" : "ico_red_off", 72, 5);
+    }
     // inventar: kalitlar va kirka
     let ix = 83;
     if (st.keysS > 0) {
@@ -1740,7 +1450,7 @@ const Render = {
   debugInfo(now) {
     const C = CONFIG.COLORS;
     this.text("FPS " + Main.fps, 2, CONFIG.HUD_H + 2, C.neon);
-    if (Game.st && Game.mode !== "title") {
+    if (Game.inLevel()) {
       this.text("(" + Game.st.py + "," + Game.st.px + ")", 158, CONFIG.HUD_H + 2, C.neon, 1, "right");
       this.button(Screens.skipBtn);
     }
@@ -1762,44 +1472,328 @@ const Screens = {
   buttons: [],
   skipBtn: { x: 124, y: CONFIG.HUD_H + 10, w: 32, h: 12, label: TEXT.skip, primary: true },
 
-  makeButtons(labels, startY) {
+  makeButtons(labels, startY, gap) {
     const bw = 120;
     const bh = 15;
     const x = (CONFIG.LOGIC_W - bw) / 2;
-    return labels.map((l, i) => ({ x, y: startY + i * (bh + 5), w: bw, h: bh, label: l[0], action: l[1], primary: i === 0 }));
+    const g = gap || 5;
+    return labels.map((l, i) => ({ x, y: startY + i * (bh + g), w: bw, h: bh, label: l[0], action: l[1], primary: i === 0 }));
+  },
+
+  backBtn() {
+    return { x: 4, y: 4, w: 44, h: 13, label: TEXT.back, action: "back", primary: false };
+  },
+
+  onOff(k) {
+    return Save.setting(k) ? TEXT.on : TEXT.off;
+  },
+
+  logo(y, sc) {
+    const W = CONFIG.LOGIC_W;
+    Render.text(TEXT.title, W / 2 + 1, y + 1, "#0F3F0A", sc, "center");
+    Render.text(TEXT.title, W / 2, y, CONFIG.COLORS.neon, sc, "center");
+  },
+
+  // menyu rejimlari (o'yin maydoni yo'q)
+  drawMenu(now) {
+    this.buttons = [];
+    switch (Game.mode) {
+      case "title": this.drawTitle(now); break;
+      case "menu": this.drawMain(now); break;
+      case "worlds": this.drawWorlds(now); break;
+      case "levels": this.drawLevels(now); break;
+      case "settings": this.drawSettings(now); break;
+      case "story": this.drawStory(now); break;
+      case "end": this.drawEnd(now); break;
+      default: break;
+    }
+    if (Game.confirmBox) this.drawConfirm();
+    this.buttons.forEach((b) => Render.button(b));
   },
 
   drawTitle(now) {
     const C = CONFIG.COLORS;
     const R = Render;
     const W = CONFIG.LOGIC_W;
-    // logotip
-    R.text(TEXT.title, W / 2 + 1, 41, "#0F3F0A", 5, "center");
-    R.text(TEXT.title, W / 2, 40, C.neon, 5, "center");
+    this.logo(40, 5);
     R.text(TEXT.subtitle, W / 2, 72, C.text, 1, "center");
     R.rect(40, 82, 80, 1, "#1C3A16");
-    // Dinov
     const bob = Math.floor(now / 400) % 2;
     const name = "dinov_down_" + (Math.floor(now / 800) % 2);
     R.spr("gem_blue", 30, 112 + bob, 1);
     R.spr("gem_red", 114, 112 - bob, 1);
     R.spr(name, W / 2 - 24, 96, 3);
     if (Math.floor(now / CONFIG.BLINK_MS) % 2 === 0) {
-      R.text(TEXT.tapToStart, W / 2, Game.debug ? 152 : 160, C.neon, 1, "center");
+      R.text(TEXT.tapToStart, W / 2, 160, C.neon, 1, "center");
     }
     R.text(CONFIG.VERSION, W / 2, 196, C.dim, 1, "center");
-    if (Game.debug) {
-      // debug: barcha levellar ochiq (4 tadan qator)
-      this.buttons = LEVELS.map((lv, i) => ({
-        x: 8 + (i % 4) * 37, y: 162 + Math.floor(i / 4) * 14, w: 33, h: 12,
-        label: lv.id, action: "lvl" + i, primary: false,
-      }));
-      this.buttons.forEach((b) => R.button(b));
-    } else {
-      this.buttons = [];
+  },
+
+  drawMain(now) {
+    const C = CONFIG.COLORS;
+    const W = CONFIG.LOGIC_W;
+    this.logo(22, 4);
+    Render.text(TEXT.subtitle, W / 2, 50, C.text, 1, "center");
+    Render.spr("dinov_down_" + (Math.floor(now / 800) % 2), W / 2 - 16, 62, 2);
+    this.buttons = this.makeButtons([
+      [TEXT.cont, "continue"],
+      [TEXT.newGame, "newgame"],
+      [TEXT.levels, "worlds"],
+      [TEXT.settings, "settings"],
+    ], 104, 6);
+    Render.text(CONFIG.VERSION, W / 2, 196, C.dim, 1, "center");
+  },
+
+  drawWorlds(now) {
+    const C = CONFIG.COLORS;
+    const R = Render;
+    const W = CONFIG.LOGIC_W;
+    this.buttons = [this.backBtn()];
+    R.text(TEXT.worldMap, W / 2, 24, C.neon, 1, "center");
+    const tints = ["#1E2B1C", "#1B1D29", "#23264A"];
+    for (let w = 1; w <= 3; w++) {
+      const x = 12;
+      const y = 36 + (w - 1) * 52;
+      const open = Game.worldOpen(w);
+      R.rect(x, y, 136, 44, open ? tints[w - 1] : C.locked);
+      Render.ctx.strokeStyle = open ? C.neon : C.dim;
+      Render.ctx.strokeRect(x + 0.5, y + 0.5, 135, 43);
+      R.text(w + ". " + TEXT.worlds[w - 1], x + 8, y + 8, open ? C.text : C.dim);
+      if (open) {
+        const st = Game.worldStars(w);
+        R.spr("star", x + 8, y + 22);
+        R.text(st.got + "/" + st.max, x + 18, y + 23, C.gold);
+        const red = Game.worldRed(w);
+        R.spr("ico_red", x + 60, y + 22);
+        R.text(red.got + "/" + red.max, x + 70, y + 23, C.red);
+        this.buttons.push({ x, y, w: 136, h: 44, label: "", action: "world" + w, primary: false, invisible: true });
+      } else {
+        R.spr("ico_lock", x + 8, y + 22);
+        R.text(Game.worldLevels(w).length ? TEXT.locked : TEXT.soon, x + 20, y + 23, C.dim);
+      }
     }
   },
 
+  drawLevels(now) {
+    const C = CONFIG.COLORS;
+    const R = Render;
+    const W = CONFIG.LOGIC_W;
+    const wNum = Game.worldSel;
+    this.buttons = [this.backBtn()];
+    R.text(wNum + ". " + TEXT.worlds[wNum - 1], W / 2, 24, C.neon, 1, "center");
+    const list = Game.worldLevels(wNum);
+    list.forEach((idx, n) => {
+      const lv = LEVELS[idx];
+      const x = 12 + (n % 3) * 48;
+      const y = 40 + Math.floor(n / 3) * 50;
+      const open = Game.levelOpen(idx);
+      const sv = Save.level(lv.id);
+      R.rect(x, y, 40, 42, open ? "#141414" : C.locked);
+      Render.ctx.strokeStyle = open ? (lv.boss ? C.heart : C.neon) : C.dim;
+      Render.ctx.strokeRect(x + 0.5, y + 0.5, 39, 41);
+      if (!open) {
+        R.spr("ico_lock", x + 17, y + 17);
+        return;
+      }
+      if (lv.boss) R.spr("kobra_head_right", x + 12, y + 2);
+      else R.text(lv.id, x + 20, y + 8, C.gold, 2, "center");
+      const stars = sv ? sv.stars : 0;
+      for (let k = 0; k < 3; k++) R.spr(k < stars ? "star" : "star_off", x + 4 + k * 11, y + 25);
+      if (!lv.boss) R.spr(sv && sv.red ? "ico_red" : "ico_red_off", x + 17, y + 34);
+      this.buttons.push({ x, y, w: 40, h: 42, label: "", action: "lvl" + idx, primary: false, invisible: true });
+    });
+  },
+
+  drawSettings(now) {
+    const C = CONFIG.COLORS;
+    const R = Render;
+    const W = CONFIG.LOGIC_W;
+    this.buttons = [this.backBtn()];
+    R.text(TEXT.settings, W / 2, 26, C.neon, 2, "center");
+    const rows = [
+      [TEXT.sound + ": " + this.onOff("sound"), "set_sound"],
+      [TEXT.music + ": " + this.onOff("music"), "set_music"],
+      [TEXT.vibro + ": " + this.onOff("vibro"), "set_vibro"],
+      [TEXT.resetProgress, "reset"],
+    ];
+    this.makeButtons(rows, 52, 8).forEach((b, i) => {
+      b.primary = i < 3 && Save.setting(["sound", "music", "vibro"][i]);
+      this.buttons.push(b);
+    });
+    R.text(CONFIG.VERSION + "  " + CONFIG.DATE, W / 2, 196, C.dim, 1, "center");
+  },
+
+  drawConfirm() {
+    const C = CONFIG.COLORS;
+    const R = Render;
+    const W = CONFIG.LOGIC_W;
+    const box = Game.confirmBox;
+    const lines = R.wrap(box.text, 120, 1);
+    const h = 40 + lines.length * 8;
+    const y = 70;
+    R.panel(14, y, W - 28, h);
+    lines.forEach((ln, i) => R.text(ln, W / 2, y + 10 + i * 8, C.text, 1, "center"));
+    // tasdiq oynasi ochiq — boshqa tugmalar ishlamaydi
+    this.buttons = [
+      { x: 24, y: y + h - 22, w: 50, h: 15, label: TEXT.yesBtn, action: "confirm_yes", primary: false },
+      { x: 86, y: y + h - 22, w: 50, h: 15, label: TEXT.noBtn, action: "confirm_no", primary: true },
+    ];
+  },
+
+  drawEnd(now) {
+    const C = CONFIG.COLORS;
+    const W = CONFIG.LOGIC_W;
+    this.logo(30, 3);
+    Render.spr("gem_red", W / 2 - 16, 64, 2);
+    Render.text(TEXT.end1, W / 2, 112, C.neon, 1, "center");
+    Render.text(TEXT.end2, W / 2, 124, C.text, 1, "center");
+    this.buttons = this.makeButtons([[TEXT.menu, "menu"]], 150);
+  },
+
+  // ---- Sahnalar (GDD 2) ----
+  drawStory(now) {
+    const C = CONFIG.COLORS;
+    const R = Render;
+    const W = CONFIG.LOGIC_W;
+    const sc = Game.story;
+    const frames = STORIES[sc.id] || [];
+    const fr = frames[sc.frame];
+    if (!fr) return;
+    R.rect(8, 22, W - 16, 112, "#000000");
+    const ctx = R.ctx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(8, 22, W - 16, 112);
+    ctx.clip();
+    this.pic(fr.pic, now);
+    ctx.restore();
+    ctx.strokeStyle = C.dim;
+    ctx.strokeRect(8.5, 22.5, W - 17, 111);
+    const lines = R.wrap(fr.text, 144, 1);
+    lines.forEach((ln, i) => R.text(ln, W / 2, 144 + i * 9, C.text, 1, "center"));
+    // kadr nuqtalari
+    for (let i = 0; i < frames.length; i++) R.rect(W / 2 - frames.length * 3 + i * 6, 12, 4, 2, i === sc.frame ? C.neon : C.dim);
+    if (Math.floor(now / CONFIG.BLINK_MS) % 2 === 0) R.text(TEXT.tapNext, W / 2, 196, C.neon, 1, "center");
+    this.buttons = [{ x: 106, y: 4, w: 50, h: 13, label: TEXT.skipStory, action: "story_skip", primary: false }];
+  },
+
+  // sahna rasmlari — kod bilan chiziladi (piksel uslubi)
+  pic(id, now) {
+    const R = Render;
+    const blink = Math.floor(now / 500) % 2;
+    switch (id) {
+      case "office": {
+        R.rect(8, 22, 144, 112, "#141A2E");
+        R.rect(16, 30, 60, 48, "#0B1030");
+        for (let i = 0; i < 5; i++) R.rect(18 + i * 11, 50 + (i % 3) * 6, 9, 28 - (i % 3) * 6, "#1C2244");
+        for (let i = 0; i < 12; i++) R.rect(20 + (i * 7) % 52, 54 + (i * 5) % 20, 2, 2, (i + blink) % 4 ? "#FFC83D" : "#7A5A10");
+        R.rect(16, 30, 60, 2, "#3A3A3A");
+        R.rect(45, 30, 2, 48, "#3A3A3A");
+        R.rect(16, 76, 60, 2, "#3A3A3A");
+        R.rect(8, 118, 144, 16, "#2A1A0E");
+        R.rect(70, 104, 76, 5, "#5A3A1E");
+        R.rect(74, 109, 4, 12, "#3B2A1E");
+        R.rect(138, 109, 4, 12, "#3B2A1E");
+        R.rect(100, 76, 36, 26, "#222222");
+        R.rect(103, 79, 30, 19, "#0F3F0A");
+        for (let i = 0; i < 4; i++) R.rect(105, 82 + i * 4, 10 + ((i * 7 + blink * 3) % 16), 1, "#39FF14");
+        R.rect(115, 102, 6, 3, "#333333");
+        R.spr("dinov_up_0", 74, 86, 2);
+        break;
+      }
+      case "box": {
+        R.rect(8, 22, 144, 112, "#1E1A16");
+        R.rect(20, 34, 44, 84, "#3B2A1E");
+        R.rect(24, 38, 36, 80, "#5A3A1E");
+        R.rect(52, 76, 4, 4, "#FFC83D");
+        R.rect(8, 118, 144, 16, "#2A1A0E");
+        R.rect(82, 92, 52, 28, "#7A5A3A");
+        R.rect(82, 92, 52, 4, "#5A3A1E");
+        R.rect(82, 104, 52, 2, "#5A3A1E");
+        R.rect(106, 92, 4, 28, "#3B2A1E");
+        R.rect(80, 88, 56, 5, "#5A3A1E");
+        if (blink) R.text("TUK-TUK!", 42, 26, "#FFC83D", 1, "center");
+        break;
+      }
+      case "diary": {
+        R.rect(8, 22, 144, 112, "#1E1A16");
+        R.rect(22, 34, 56, 88, "#E8DDB5");
+        R.rect(82, 34, 56, 88, "#E8DDB5");
+        R.rect(78, 32, 4, 92, "#7A5A3A");
+        for (let i = 0; i < 9; i++) R.rect(28, 42 + i * 8, 44 - (i % 3) * 6, 1, "#8A7A5A");
+        R.spr("gem_red", 94, 46, 2);
+        R.rect(90, 92, 40, 1, "#8A7A5A");
+        R.rect(90, 100, 30, 1, "#8A7A5A");
+        R.rect(90, 108, 36, 1, "#8A7A5A");
+        break;
+      }
+      case "map": {
+        R.rect(8, 22, 144, 112, "#1E1A16");
+        R.rect(18, 30, 124, 96, "#D8C38F");
+        R.rect(18, 30, 124, 3, "#A8935F");
+        R.rect(18, 123, 124, 3, "#A8935F");
+        const pts = [[34, 100], [58, 84], [80, 92], [100, 62], [120, 48]];
+        for (let i = 0; i < pts.length - 1; i++) {
+          for (let k = 0; k < 6; k++) {
+            const x = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k / 6;
+            const y = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k / 6;
+            R.rect(Math.round(x), Math.round(y), 2, 2, "#7A5A3A");
+          }
+        }
+        [[58, 84], [100, 62], [120, 48]].forEach((p) => R.text("X", p[0], p[1] - 2, "#C0391B", 2));
+        // qora qo'lqop izi
+        R.rect(30, 52, 14, 14, "#111111");
+        R.rect(30, 44, 3, 8, "#111111");
+        R.rect(34, 42, 3, 10, "#111111");
+        R.rect(38, 43, 3, 9, "#111111");
+        R.rect(42, 46, 3, 7, "#111111");
+        R.rect(45, 56, 5, 3, "#111111");
+        break;
+      }
+      case "hat": {
+        R.rect(8, 22, 144, 112, "#0A0A0A");
+        R.rect(48, 118, 64, 4, "#1C3A16");
+        R.spr("dinov_down_" + blink, 48, 52, 4);
+        if (blink) {
+          R.rect(40, 40, 2, 6, "#FFFFFF"); R.rect(38, 42, 6, 2, "#FFFFFF");
+          R.rect(118, 60, 2, 6, "#FFFFFF"); R.rect(116, 62, 6, 2, "#FFFFFF");
+        }
+        break;
+      }
+      case "temple": {
+        R.rect(8, 22, 144, 112, "#16211A");
+        for (let i = 0; i < 5; i++) R.rect(30 + i * 10, 108 - i * 14, 100 - i * 20, 14, i % 2 ? "#6B7A5A" : "#8A9A76");
+        R.rect(72, 86, 16, 22, "#1E2B1C");
+        R.rect(74, 98, 12, 2, "#D4A73A");
+        for (let x = 8; x < 152; x += 16) R.spr("leaf", x, 118);
+        R.spr("leaf", 8, 102);
+        R.spr("leaf", 136, 102);
+        break;
+      }
+      case "cobra": {
+        R.rect(8, 22, 144, 112, "#16211A");
+        for (let x = 8; x < 152; x += 16) R.spr("wall", x, 118);
+        R.spr("kobra_body", 16, 86, 2);
+        R.spr("kobra_body", 40, 86 + blink, 2);
+        R.spr("kobra_head_right", 64, 48, 4);
+        break;
+      }
+      case "shard": {
+        R.rect(8, 22, 144, 112, "#0A0A0A");
+        const k = 0.5 + 0.5 * Math.sin(now / 250);
+        R.ctx.globalAlpha = 0.25 + 0.25 * k;
+        R.rect(56, 34, 48, 48, "#FF2E63");
+        R.ctx.globalAlpha = 1;
+        R.spr("gem_red", 48, 26, 4);
+        R.spr("dinov_down_0", 64, 98, 2);
+        break;
+      }
+      default:
+        break;
+    }
+  },
+
+  // o'yin ustidagi oynalar
   drawOverlay(now) {
     const C = CONFIG.COLORS;
     const R = Render;
@@ -1822,33 +1816,39 @@ const Screens = {
         break;
       }
       case "pause": {
-        R.panel(14, 50, W - 28, 112);
-        R.text(TEXT.pause, W / 2, 60, C.neon, 2, "center");
+        R.panel(14, 30, W - 28, 150);
+        R.text(TEXT.pause, W / 2, 39, C.neon, 2, "center");
         this.buttons = this.makeButtons([
           [TEXT.resume, "resume"],
           [TEXT.fromCheckpoint, "checkpoint"],
           [TEXT.restart, "restart"],
+          [TEXT.sound + ": " + this.onOff("sound"), "set_sound"],
+          [TEXT.music + ": " + this.onOff("music"), "set_music"],
           [TEXT.toMenu, "menu"],
-        ], 78);
+        ], 56, 5);
         break;
       }
       case "won": {
         const res = Game.result;
-        R.panel(8, 36, W - 16, 132);
-        R.text(TEXT.won, W / 2, 46, C.neon, 2, "center");
-        for (let i = 0; i < 3; i++) R.spr(i < res.stars ? "star" : "star_off", 48 + i * 24, 62, 2);
-        const rows = [
-          [TEXT.diamonds, res.blue + "/" + res.total, C.blue],
-          [TEXT.redGem, res.red ? TEXT.yes : TEXT.no, res.red ? C.red : C.dim],
-          [TEXT.time, res.time, C.text],
-          [TEXT.deaths, String(res.deaths), C.text],
-        ];
+        R.panel(8, 30, W - 16, 156);
+        R.text(lv.boss ? TEXT.bossWon : TEXT.won, W / 2, 40, C.neon, 2, "center");
+        for (let i = 0; i < 3; i++) R.spr(i < res.stars ? "star" : "star_off", 48 + i * 24, 56, 2);
+        const rows = [];
+        if (!lv.boss) {
+          rows.push([TEXT.diamonds, res.blue + "/" + res.total, C.blue]);
+          rows.push([TEXT.redGem, res.red ? TEXT.yes : TEXT.no, res.red ? C.red : C.dim]);
+        }
+        rows.push([TEXT.time, res.time, C.text]);
+        rows.push([TEXT.deaths, String(res.deaths), C.text]);
         rows.forEach((r, i) => {
-          R.text(r[0] + ":", 24, 84 + i * 9, C.text);
-          R.text(r[1], 136, 84 + i * 9, r[2], 1, "right");
+          R.text(r[0] + ":", 24, 78 + i * 9, C.text);
+          R.text(r[1], 136, 78 + i * 9, r[2], 1, "right");
         });
-        this.buttons = this.makeButtons([[TEXT.next, "next"]], 126);
-        this.buttons.push({ x: 20, y: 146, w: 120, h: 15, label: TEXT.restart, action: "restart", primary: false });
+        this.buttons = this.makeButtons([
+          [TEXT.next, "next"],
+          [TEXT.restart, "restart"],
+          [TEXT.menu, "menu"],
+        ], 120, 4);
         break;
       }
       case "lost": {
@@ -1858,13 +1858,6 @@ const Screens = {
           [TEXT.retry, "restart"],
           [TEXT.menu, "menu"],
         ], 98);
-        break;
-      }
-      case "end": {
-        R.panel(14, 64, W - 28, 76);
-        R.text(TEXT.end1, W / 2, 76, C.neon, 2, "center");
-        R.text(TEXT.end2, W / 2, 94, C.text, 1, "center");
-        this.buttons = this.makeButtons([[TEXT.menu, "menu"]], 112);
         break;
       }
       default:
@@ -1900,10 +1893,88 @@ const Game = {
   cam: { x: 0, y: 0, snapNext: true },
   toast: "",
   toastUntil: 0,
+  worldSel: 1,
+  story: null,          // { id, frame, then }
+  confirmBox: null,     // { text, yes }
 
-  // kirka oldingi levellardan birida topilgan bo'lsa — doim Dinovda (GDD 6)
-  pickFromEarlier(i) {
-    return LEVELS.slice(0, i).some((lv) => lv.map.some((row) => row.indexOf("T") >= 0));
+  inLevel() {
+    return !!this.st && ["intro", "play", "hurt", "pause", "won", "lost"].indexOf(this.mode) >= 0;
+  },
+
+  // ---- progress ----
+  worldLevels(w) {
+    const out = [];
+    LEVELS.forEach((lv, i) => { if (lv.world === w) out.push(i); });
+    return out;
+  },
+
+  levelOpen(i) {
+    if (this.debug || i === 0) return true;
+    return Save.isDone(LEVELS[i].id) || Save.isDone(LEVELS[i - 1].id);
+  },
+
+  worldOpen(w) {
+    const list = this.worldLevels(w);
+    return list.length > 0 && this.levelOpen(list[0]);
+  },
+
+  worldStars(w) {
+    const list = this.worldLevels(w);
+    let got = 0;
+    list.forEach((i) => { const s = Save.level(LEVELS[i].id); if (s) got += s.stars || 0; });
+    return { got, max: list.length * 3 };
+  },
+
+  worldRed(w) {
+    const list = this.worldLevels(w).filter((i) => !LEVELS[i].boss);
+    let got = 0;
+    list.forEach((i) => { const s = Save.level(LEVELS[i].id); if (s && s.red) got++; });
+    return { got, max: list.length };
+  },
+
+  // birinchi tugatilmagan ochiq level
+  nextOpenLevel() {
+    for (let i = 0; i < LEVELS.length; i++) {
+      if (this.levelOpen(i) && !Save.isDone(LEVELS[i].id)) return i;
+    }
+    return -1;
+  },
+
+  // kirka: saqlashda bor yoki oldingi levellardan birida topilgan (debug uchun)
+  hasPick(i) {
+    return Save.data.hasPickaxe || LEVELS.slice(0, i).some((lv) => lv.map.some((row) => row.indexOf("T") >= 0));
+  },
+
+  // ---- oqim ----
+  playLevel(i) {
+    const lv = LEVELS[i];
+    if (lv.story && STORIES[lv.story] && !Save.seen(lv.story)) {
+      this.startStory(lv.story, { level: i });
+    } else {
+      this.startLevel(i);
+    }
+  },
+
+  startStory(id, then) {
+    this.story = { id, frame: 0, then };
+    this.mode = "story";
+    Input.clear();
+  },
+
+  nextFrame() {
+    const sc = this.story;
+    sc.frame++;
+    Sound.play("click");
+    if (sc.frame >= (STORIES[sc.id] || []).length) this.endStory();
+  },
+
+  endStory() {
+    const sc = this.story;
+    Save.markSeen(sc.id);
+    this.story = null;
+    if (sc.then && sc.then.level != null) this.startLevel(sc.then.level);
+    else if (sc.then && sc.then.end) this.mode = "end";
+    else this.mode = "menu";
   },
 
   startLevel(i) {
@@ -1912,7 +1983,7 @@ const Game = {
     this.errors = Level.validate(lv);
     if (this.errors.length) console.warn("validateLevel " + lv.id + ":", this.errors);
     if (!this.debug) this.errors = [];
-    this.st = Level.parse(lv, this.pickFromEarlier(i));
+    this.st = Level.parse(lv, this.hasPick(i));
     this.snap = Level.snapshot(this.st);
     this.hearts = CONFIG.MAX_HEARTS;
     this.deaths = 0;
@@ -1922,6 +1993,8 @@ const Game = {
     this.cam.snapNext = true;
     this.toast = "";
     this.mode = "intro";
+    Save.data.current = lv.id;
+    Save.write();
     Input.clear();
   },
 
@@ -1957,23 +2030,31 @@ const Game = {
       const now = performance.now();
       st.fx.forEach((f) => this.fx.push({ x: f.x, y: f.y, kind: f.kind, t0: now }));
       const ev = res.events;
+      // ovoz: har hodisa bir marta
+      const played = {};
+      ev.forEach((e) => { if (!played[e] && e !== "win") { played[e] = true; Sound.play(e); } });
       if (res.hit) {
+        Sound.vibrate(CONFIG.VIBRO_LONG);
         this.hearts--;
         this.deaths++;
         this.hurtT = 0;
         this.mode = "hurt";
         return;
       }
-      if (ev.includes("heart")) {
+      if (played.blue || played.red || played.key) Sound.vibrate(CONFIG.VIBRO_SHORT);
+      if (played.bossHit || played.bossDie) Sound.vibrate(CONFIG.VIBRO_LONG);
+      if (played.heart) {
         this.hearts = Math.min(CONFIG.MAX_HEARTS, this.hearts + 1);
         this.showToast(TEXT.gotHeart);
       }
-      if (ev.includes("key")) this.showToast(TEXT.gotKey);
-      if (ev.includes("pick")) this.showToast(TEXT.gotPick);
-      if (ev.includes("chest")) this.showToast(TEXT.gotChest);
-      if (ev.includes("locked")) this.showToast(TEXT.needKey);
-      if (ev.includes("open")) this.showToast(TEXT.exitOpen);
-      if (ev.includes("checkpoint")) {
+      if (played.key) this.showToast(TEXT.gotKey);
+      if (played.pick) this.showToast(TEXT.gotPick);
+      if (played.chest) this.showToast(TEXT.gotChest);
+      if (played.locked) this.showToast(TEXT.needKey);
+      if (played.bossHit) this.showToast(TEXT.bossHit);
+      if (played.newStones) this.showToast(TEXT.newStones);
+      if (played.open) this.showToast(TEXT.exitOpen);
+      if (played.checkpoint) {
         // 02-fayl, 7: birinchi marta yonganda butun holat saqlanadi
         this.snap = Level.snapshot(st);
         this.showToast(TEXT.checkpoint);
@@ -1984,6 +2065,7 @@ const Game = {
       if (this.hurtT >= CONFIG.HURT_TICKS) {
         if (this.hearts <= 0) {
           this.mode = "lost";
+          Sound.play("lose");
         } else {
           this.restoreSnap();
         }
@@ -2002,7 +2084,8 @@ const Game = {
   finishLevel() {
     const st = this.st;
     let stars = 1;
-    if (st.blue >= st.totalBlue) stars = st.red ? 3 : 2;
+    if (st.boss) stars = 3;
+    else if (st.blue >= st.totalBlue) stars = st.red ? 3 : 2;
     const sec = Math.round((this.ticks * CONFIG.TICK_MS) / 1000);
     const mm = Math.floor(sec / 60);
     const ss = sec % 60;
@@ -2011,9 +2094,15 @@ const Game = {
       blue: st.blue,
       total: st.totalBlue,
       red: st.red,
+      sec,
       time: mm + ":" + (ss < 10 ? "0" : "") + ss,
       deaths: this.deaths,
     };
+    if (st.pick) Save.data.hasPickaxe = true;
+    Save.levelDone(st.level.id, this.result);
+    const nx = this.levelIndex + 1;
+    if (nx < LEVELS.length) { Save.data.current = LEVELS[nx].id; Save.write(); }
+    Sound.play("win");
     this.mode = "won";
     Input.clear();
   },
@@ -2027,41 +2116,99 @@ const Game = {
     return this.mode === "play" || this.mode === "hurt";
   },
 
+  // ---- tugmalar ----
   doAction(a) {
     if (!a) return;
+    Sound.play("click");
     if (a === "resume") this.mode = "play";
     else if (a === "checkpoint") this.restoreSnap(); // yurak kamaymaydi
     else if (a === "restart") this.startLevel(this.levelIndex);
-    else if (a === "menu") { this.mode = "title"; this.st = null; }
+    else if (a === "menu") { this.mode = "menu"; this.st = null; }
     else if (a === "next") this.nextLevel();
-    else if (a.indexOf("lvl") === 0) this.startLevel(parseInt(a.slice(3), 10));
+    else if (a === "continue") this.continueGame();
+    else if (a === "newgame") this.newGame();
+    else if (a === "worlds") this.mode = "worlds";
+    else if (a === "settings") this.mode = "settings";
+    else if (a === "back") this.back();
+    else if (a === "reset") this.ask(TEXT.resetAsk, "reset_yes");
+    else if (a === "confirm_yes") { const y = this.confirmBox.yes; this.confirmBox = null; this.doAction(y); }
+    else if (a === "confirm_no") this.confirmBox = null;
+    else if (a === "reset_yes") { Save.resetProgress(); this.showToast(TEXT.progressReset); }
+    else if (a === "newgame_yes") { Save.resetProgress(); this.playLevel(0); }
+    else if (a === "story_skip") this.endStory();
+    else if (a.indexOf("set_") === 0) { Save.toggle(a.slice(4)); Music.kick(); }
+    else if (a.indexOf("world") === 0) { this.worldSel = parseInt(a.slice(5), 10); this.mode = "levels"; }
+    else if (a.indexOf("lvl") === 0) this.playLevel(parseInt(a.slice(3), 10));
     if (this.mode === "play") Input.clear();
   },
 
+  ask(text, yes) {
+    this.confirmBox = { text, yes };
+  },
+
+  continueGame() {
+    let i = LEVELS.findIndex((lv) => lv.id === Save.data.current);
+    if (i < 0 || !this.levelOpen(i)) i = this.nextOpenLevel();
+    if (i < 0) { this.mode = "worlds"; return; }
+    this.playLevel(i);
+  },
+
+  newGame() {
+    if (Save.hasProgress()) this.ask(TEXT.newGameAsk, "newgame_yes");
+    else this.playLevel(0);
+  },
+
   nextLevel() {
-    if (this.levelIndex + 1 < LEVELS.length) this.startLevel(this.levelIndex + 1);
+    const lv = LEVELS[this.levelIndex];
+    const nx = this.levelIndex + 1;
+    // boss yengilgandan keyingi sahna
+    const after = lv.boss ? lv.boss + "_keyin" : null;
+    const lastOfWorld = nx >= LEVELS.length || LEVELS[nx].world !== lv.world;
+    const then = nx < LEVELS.length ? { level: nx } : { end: true };
+    this.st = null;
+    if (after && STORIES[after]) {
+      this.startStory(after, lastOfWorld && nx >= LEVELS.length ? { end: true } : then);
+      return;
+    }
+    if (nx < LEVELS.length) this.playLevel(nx);
     else this.mode = "end";
   },
 
   skipLevel() {
-    if (this.st && this.mode !== "title") this.nextLevel();
+    if (this.inLevel()) this.nextLevel();
+  },
+
+  // Esc / orqaga
+  back() {
+    if (this.confirmBox) { this.confirmBox = null; return; }
+    switch (this.mode) {
+      case "play": this.mode = "pause"; break;
+      case "pause": this.mode = "play"; Input.clear(); break;
+      case "levels": this.mode = "worlds"; break;
+      case "worlds":
+      case "settings": this.mode = "menu"; break;
+      case "story": this.endStory(); break;
+      default: break;
+    }
   },
 
   tap(x, y) {
-    if (this.mode === "title") {
-      const a = Screens.hit(x, y);
-      if (a) { this.doAction(a); return; }
-      if (y > 188) {
-        // versiya yozuviga 5 marta teginish — debug
-        this.debugTaps++;
-        if (this.debugTaps >= CONFIG.DEBUG_TAPS) {
-          this.debugTaps = 0;
-          this.debug = !this.debug;
-          this.showToast(this.debug ? TEXT.debugOn : TEXT.debugOff);
-        }
-        return;
+    if (this.confirmBox) { this.doAction(Screens.hit(x, y)); return; }
+    if (this.mode === "title") { this.mode = "menu"; Sound.play("click"); return; }
+    if ((this.mode === "menu" || this.mode === "settings") && y > 188) {
+      // versiya yozuviga 5 marta teginish — debug
+      this.debugTaps++;
+      if (this.debugTaps >= CONFIG.DEBUG_TAPS) {
+        this.debugTaps = 0;
+        this.debug = !this.debug;
+        this.showToast(this.debug ? TEXT.debugOn : TEXT.debugOff);
       }
-      this.startLevel(0);
+      return;
+    }
+    if (this.mode === "story") {
+      const a = Screens.hit(x, y);
+      if (a) this.doAction(a);
+      else this.nextFrame();
       return;
     }
     if (this.debug && this.st && this.isTicking()) {
@@ -2074,9 +2221,14 @@ const Game = {
   },
 
   confirm() {
-    if (this.mode === "title") this.startLevel(0);
+    if (this.confirmBox) { this.doAction("confirm_yes"); return; }
+    if (this.mode === "title") this.mode = "menu";
     else if (this.mode === "intro") { this.mode = "play"; Input.clear(); }
-    else if (this.buttonsReady()) this.doAction(Screens.buttons[0].action);
+    else if (this.mode === "story") this.nextFrame();
+    else if (this.buttonsReady()) {
+      const b = Screens.buttons.find((q) => q.action !== "back") || Screens.buttons[0];
+      this.doAction(b.action);
+    }
   },
 
   buttonsReady() {
@@ -2084,9 +2236,7 @@ const Game = {
   },
 
   anyKey() {
-    if (this.mode === "intro") {
-      this.mode = "play";
-    }
+    if (this.mode === "intro") this.mode = "play";
   },
 
   // "Harakat" tugmasi (D5)
@@ -2096,8 +2246,17 @@ const Game = {
   },
 
   togglePause() {
-    if (this.mode === "play") this.mode = "pause";
-    else if (this.mode === "pause") { this.mode = "play"; Input.clear(); }
+    this.back();
+  },
+
+  // qaysi musiqa chalinishi kerak
+  song() {
+    if (this.mode === "title") return null;
+    if (["play", "hurt", "intro"].indexOf(this.mode) >= 0 && this.st) {
+      return this.st.boss ? "boss" : "world" + this.st.level.world;
+    }
+    if (["menu", "worlds", "levels", "settings", "story", "end"].indexOf(this.mode) >= 0) return "menu";
+    return null;
   },
 };
 
@@ -2109,9 +2268,11 @@ const Main = {
   fpsTime: 0,
   actEl: null,
   actOn: null,
+  songName: undefined,
 
   start() {
     Game.debug = /[?&]debug=1/.test(location.search);
+    Save.load();
     Sprites.init();
     Render.init();
     Input.init();
@@ -2123,8 +2284,16 @@ const Main = {
       c.drawImage(Sprites.get("pickaxe"), 0, 0);
     }
     this.actEl = document.getElementById("act");
+    // ovoz faqat foydalanuvchi teginganidan keyin ishlaydi
+    const unlock = () => Sound.unlock();
+    window.addEventListener("pointerdown", unlock, true);
+    window.addEventListener("keydown", unlock, true);
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden && Game.mode === "play") Game.mode = "pause";
+      if (document.hidden) {
+        if (Game.mode === "play") Game.mode = "pause";
+        Music.stop();
+        Sound.suspend();
+      }
       Input.clear();
     });
     if ("serviceWorker" in navigator && !window.Capacitor && location.protocol === "https:") {
@@ -2142,10 +2311,17 @@ const Main = {
 
   // kirka bo'lmasa Harakat tugmasi xira
   updateActButton() {
-    const on = !!(Game.st && Game.st.pick && Game.mode !== "title");
+    const on = !!(Game.inLevel() && Game.st.pick);
     if (on === this.actOn || !this.actEl) return;
     this.actOn = on;
     this.actEl.classList.toggle("off", !on);
+  },
+
+  updateMusic() {
+    const name = Game.song();
+    if (name === this.songName && (Music.timer || !name)) return;
+    this.songName = name;
+    Music.want(name);
   },
 
   frame(now) {
@@ -2161,6 +2337,7 @@ const Main = {
       this.acc = 0;
     }
     this.updateActButton();
+    this.updateMusic();
     Render.frame(this.acc / CONFIG.TICK_MS, now);
     this.fpsCount++;
     if (now - this.fpsTime >= 1000) {

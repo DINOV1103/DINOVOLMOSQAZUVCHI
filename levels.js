@@ -1,4 +1,4 @@
-// DINOV v0.2.0 — 2026-12-01
+// DINOV v0.3.0 — 2026-12-01
 // Levellar ma'lumoti. Belgilar jadvali va qoidalar — 02-fayl.
 "use strict";
 
@@ -9,7 +9,7 @@ const LEVELS = [
     name: "Kirish darvozasi",
     need: 5,
     hint: "Barglarni qazib yur. Olmoslarni yig' - eshik ochiladi.",
-    story: null,
+    story: "prolog",
     boss: null,
     map: [
       "############",
@@ -289,7 +289,53 @@ const LEVELS = [
     // (15,1) → (14,1) kalit, (14,6) olmos. (16,4) dan pastga (21,4). (21,1) olmos.
     // (21,5) kumush eshik → (21,10) olmos → (21,12) chiqish. Jami 8 olmos + sandiq = 13.
   },
+  {
+    id: "1-B",
+    world: 1,
+    name: "Tosh Kobra",
+    need: 0,
+    hint: "Barglarni yon tomondan qazib, toshni kobraning BOSHIGA tushir. 3 zarba kerak!",
+    story: "kobra_oldi",
+    boss: "kobra",
+    map: [
+      "##########",
+      "#P......E#",
+      "#.O.O.O.O#",
+      "#.:.:.:.:#",
+      "##.#.#.#.#",
+      "##.#.#.#.#",
+      "##.#.#.#.#",
+      "##.#.#.#.#",
+      "##.#.#.#.#",
+      "##.#.#.#.#",
+      "#..Z.....#",
+      "##########",
+    ],
+    // Yechim: Kobra 10-qatorda chapga-o'ngga sudraladi. Dinov 3-qatordagi toq ustunda turib
+    // yonidagi bargni (3,2)/(3,4)/(3,6)/(3,8) qazib qaytadi — tosh shaxta bo'ylab ~8 tickda yo'lakka tushadi.
+    // Kobra boshi shu ustunga yetib kelishini oldindan hisoblab tushirish kerak. 3 zarbadan keyin
+    // (1,8) eshik ochiladi. Toshlar tugasa, shiftdan yangilari tushadi. Ochiq shaxta ustida
+    // tursang, zahar tomchisi tegishi mumkin.
+  },
 ];
 
-// Sahna matnlari — 3-bosqichda
-const STORIES = {};
+// Sahnalar (GDD 2): har kadr — rasm (kodda chiziladi) va matn
+const STORIES = {
+  prolog: [
+    { pic: "office", text: "Toshkent, kechqurun. Dinov hali ham ishxonada, kompyuter oldida." },
+    { pic: "box", text: "Eshik taqilladi. Ostonada eski yog'och quti turardi." },
+    { pic: "diary", text: "Ichida bobosining kundaligi: \"Turon Yuragi - ming yillik olmos. Uni uch bo'lakka bo'lib, dunyoning uch chekkasiga yashirdim.\"" },
+    { pic: "map", text: "Yirtiq xarita chetida - qora qo'lqop izi. Kimdir uni Dinovdan oldin ko'rgan..." },
+    { pic: "hat", text: "Dinov shlyapasini kiydi: \"Unda men birinchi yetib boraman!\"" },
+    { pic: "temple", text: "1-dunyo: Yashil Ibodatxona. Changalzor ichidagi unutilgan ibodatxona." },
+  ],
+  kobra_oldi: [
+    { pic: "temple", text: "Ibodatxona yuragida tosh qimirladi..." },
+    { pic: "cobra", text: "Tosh Kobra! U Turon Yuragining birinchi bo'lagini qo'riqlaydi." },
+    { pic: "hat", text: "\"Qurolim yo'q... lekin toshlar bor. Boshiga tushiraman!\"" },
+  ],
+  kobra_keyin: [
+    { pic: "shard", text: "Kobra qulab tushdi. Birinchi bo'lak Dinovning qo'lida!" },
+    { pic: "map", text: "Xaritadagi keyingi belgi - tog' tepasidagi Temir Qal'a." },
+  ],
+};
